@@ -43,6 +43,7 @@ static bool     fail_next_send;
 typedef struct {
     uint8_t id;
     uint8_t sent; // buffer bytes the master gets onto the wire (fewer: cut short)
+    uint8_t junk; // a stray byte follows the ID (the link out of step)
 } step_t;
 static const step_t *script;
 static unsigned      script_n, cur;
@@ -56,9 +57,15 @@ static void put(uint16_t b) {
 static uint8_t pattern(uint8_t id, unsigned i) {
     return (uint8_t)(id * 16U + i + 1U);
 }
+static unsigned junk_at, out_of_step;
+static void     put_id(void) {
+    put(script[cur].id);
+    junk_at = UINT32_MAX;
+    if (script[cur].junk) junk_at = wire_tail, put(0xEE);
+}
 static void master_next(void) {
     if (++cur < script_n) {
-        put(script[cur].id);
+        put_id();
         master = M_HANDSHAKE;
     } else {
         master = M_IDLE;
@@ -96,6 +103,16 @@ void serial_transport_rx_idle(void) {}
 void serial_transport_driver_clear(void) {
     assert(!busy);
     fifo_n = 0;
+    // The slave refused the transaction with the stray byte: the master hears
+    // no handshake, gives up and goes on.
+    if (master == M_HANDSHAKE && junk_at != UINT32_MAX && wire_head > junk_at) {
+        put(GAP);
+        master_next();
+    }
+}
+bool serial_transport_rx_waiting(void) {
+    if (fifo_n) out_of_step++;
+    return fifo_n != 0;
 }
 static bool receive(uint8_t *dst, size_t size, bool forever) {
     size_t read = 0;
@@ -224,7 +241,8 @@ static void run(const step_t *s, unsigned n, unsigned late_, bool chan_) {
     busy = fail_next_send = false;
     late = late_, chan = chan_;
     script = s, script_n = n, cur = 0;
-    put(s[0].id);
+    out_of_step = 0;
+    put_id();
     master = M_HANDSHAKE;
     for (int guard = 0; guard < 1000 && !(wire_head == wire_tail && fifo_n == 0); guard++) {
         if (!react_to_transaction()) serial_transport_driver_clear();
@@ -233,7 +251,7 @@ static void run(const step_t *s, unsigned n, unsigned late_, bool chan_) {
 }
 
 static const step_t mix[] = {
-    {PUT_PING, 25}, {PUT_RGB, 16}, {GET_STATE, 0}, {PUT_PING, 25}, {PUT_SHORT, 4}, {PUT_RGB, 16}, {PUT_RGB, 16}, {PUT_PING, 25}, {PUT_PAGE, 248}, {PUT_PAGE, 248},
+    {PUT_PING, 25, 0}, {PUT_RGB, 16, 0}, {GET_STATE, 0, 0}, {PUT_PING, 25, 0}, {PUT_SHORT, 4, 0}, {PUT_RGB, 16, 0}, {PUT_RGB, 16, 0}, {PUT_PING, 25, 0}, {PUT_PAGE, 248, 0}, {PUT_PAGE, 248, 0},
 };
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -258,13 +276,13 @@ int main(void) {
 
     // The handshake is lost: the channel armed for it is stopped, and the
     // next transactions go through.
-    static const step_t hs[] = {{PUT_PING, 25}, {PUT_RGB, 16}, {PUT_PING, 25}};
+    static const step_t hs[] = {{PUT_PING, 25, 0}, {PUT_RGB, 16, 0}, {PUT_PING, 25, 0}};
     for (unsigned l = 0; l <= 12; l += 12) {
         memset(got, 0, sizeof(got));
         wire_head = wire_tail = fifo_n = lost = arms = disarms = replies = 0;
         late = l, chan = true, busy = false;
         script = hs, script_n = N(hs), cur = 0;
-        put(hs[0].id);
+        put_id();
         master         = M_HANDSHAKE;
         fail_next_send = true;
         for (int guard = 0; guard < 100 && !(wire_head == wire_tail && fifo_n == 0); guard++)
@@ -276,9 +294,16 @@ int main(void) {
     // A buffer cut short (the master gave up): the receive fails at the
     // deadline with the channel stopped, nothing of it reaches a callback,
     // and the next transaction is received whole.
-    static const step_t cut[] = {{PUT_PING, 10}, {PUT_RGB, 16}, {PUT_PING, 0}, {PUT_SHORT, 4}, {PUT_PING, 25}};
+    static const step_t cut[] = {{PUT_PING, 10, 0}, {PUT_RGB, 16, 0}, {PUT_PING, 0, 0}, {PUT_SHORT, 4, 0}, {PUT_PING, 25, 0}};
     run(cut, N(cut), 12, true);
     assert(got[PUT_PING] == 1 && got[PUT_RGB] == 1 && got[PUT_SHORT] == 1 && replies == 1 && lost == 0);
+
+    // A stray byte after an ID (the link out of step), already in the FIFO
+    // when the buffer would be armed: no handshake, no channel armed, nothing
+    // of it reaches a callback, and the next transactions go through.
+    static const step_t stray[] = {{PUT_RGB, 16, 0}, {PUT_PING, 25, 1}, {PUT_RGB, 16, 0}, {PUT_PAGE, 248, 0}};
+    run(stray, N(stray), 12, true);
+    assert(out_of_step == 1 && arms == 3 && got[PUT_RGB] == 2 && got[PUT_PING] == 0 && got[PUT_PAGE] == 1 && lost == 0);
 
     printf("test_slave_rx: ok\n");
     return 0;

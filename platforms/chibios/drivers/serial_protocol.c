@@ -23,6 +23,7 @@ static inline bool initiate_transaction(uint8_t transaction_id);
 void          serial_transport_set_timeout_ms(uint32_t ms); // serial_vendor.c
 void          serial_transport_rx_idle(void);               // serial_vendor.c: stop the receive DMA
 // serial_vendor.c: the half without USB takes the master's buffer by DMA.
+bool          serial_transport_rx_waiting(void);
 bool          serial_transport_rx_dma_arm(uint8_t* destination, size_t size);
 void          serial_transport_rx_dma_disarm(void);
 bool          serial_transport_rx_dma_wait(void);
@@ -139,9 +140,16 @@ static inline bool react_to_transaction(void) {
      to signal that the slave is ready to receive possible transaction buffers  */
     transaction_id ^= NUM_TOTAL_TRANSACTIONS;
 #if defined(SERIAL_PIO_RX_DMA)
+    // A byte already waiting before the buffer: the master sends nothing
+    // between its ID and the handshake, so this half is reading out of step.
+    // No handshake; the FIFO is cleared and the master's retry starts clean.
+    if (transaction->initiator2target_buffer_size && unlikely(serial_transport_rx_waiting())) {
+        SVAL_SLAVE_FAIL(0);
+        return false;
+    }
     // The buffer comes by DMA (serial_vendor.c), armed before the handshake
     // that lets the master send it. False: no buffer, or no channel.
-    bool dma = serial_transport_rx_dma_arm((uint8_t*)split_trans_initiator2target_buffer(transaction), transaction->initiator2target_buffer_size);
+    bool dma =serial_transport_rx_dma_arm((uint8_t*)split_trans_initiator2target_buffer(transaction), transaction->initiator2target_buffer_size);
 #endif
     if (unlikely(!serial_transport_send(&transaction_id, sizeof(transaction_id)))) {
 #if defined(SERIAL_PIO_RX_DMA)

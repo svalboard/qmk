@@ -417,13 +417,26 @@ static bool receive_dma(uint8_t* destination, const size_t size, bool forever) {
 // The channel is busy only between _arm and the end of _wait (or _disarm),
 // all in the slave thread: never during a slave callback, so the updater's
 // checks that no DMA channel is busy (page program, settings reset in
-// update_split.c) always pass. _wait spins, never sleeps, so the main thread
-// (the commit's check, update_commit.c) never runs while it is armed. The
-// wait lasts one buffer on the wire, or ends 3 ms after the last byte.
-static bool rx_dma_slave = false; // the slave has a channel for its buffers
+// update_split.c) always pass. _wait spins, never sleeps, and the one byte of
+// handshake sent in between goes into an empty 8-deep TX FIFO, so sync_tx
+// never sleeps either: the main thread (the commit's check in update_commit.c,
+// the clock switches in matrix.c and power.c, flash writes with interrupts
+// off) does not run while the channel is armed. The wait lasts one buffer on
+// the wire: it gives up 3 ms after the last byte, and at most twice the
+// buffer's time plus 3 ms after it began (serial_rx_wait.h).
+#    include "serial_rx_wait.h"
+static bool   rx_dma_slave = false; // the slave has a channel for its buffers
+static size_t rx_dma_size;          // the armed buffer's length
+
+// A byte waiting before the buffer is armed: the master sends nothing between
+// its transaction ID and the handshake, so the link is out of step.
+bool serial_transport_rx_waiting(void) {
+    return !pio_sm_is_rx_fifo_empty(pio, rx_state_machine);
+}
 
 bool serial_transport_rx_dma_arm(uint8_t* destination, size_t size) {
     if (!rx_dma_slave || size == 0U) return false;
+    rx_dma_size = size;
     dmaChannelDisableX(rx_dma);
     dmaChannelSetSourceX(rx_dma, (uint32_t)&pio->rxf[rx_state_machine] + 3U); // the byte in bits 31:24
     dmaChannelSetDestinationX(rx_dma, (uint32_t)destination);
@@ -442,31 +455,19 @@ void serial_transport_rx_dma_disarm(void) {
 
 // Waits for the armed buffer. The deadline runs from the last byte, as the
 // interrupt receive's did: the receive fails after rx_timeout_ms with no byte,
-// however long the buffer (a 248-byte updater frame takes 2.5 ms on the wire).
-// A framing or break error means a byte was lost: fail now. The channel is
+// however long the buffer (a 248-byte updater frame takes 2.5 ms on the wire),
+// and at most twice the buffer's time plus rx_timeout_ms after it began. A
+// framing or break error means a byte was lost: fail now. The channel is
 // stopped on return, whatever the result; on a failure the caller clears the
 // FIFO (serial_transport_driver_clear), as for a failed interrupt receive.
 bool serial_transport_rx_dma_wait(void) {
-    uint32_t start = timer_hw->timerawl;
-    uint32_t left  = rx_dma->channel->TRANS_COUNT;
-    bool     ok;
-    while (true) {
-        if (!dmaChannelIsBusyX(rx_dma)) { // done: the last byte is written
-            ok = rx_dma->channel->TRANS_COUNT == 0U;
-            break;
-        }
-        uint32_t now = timer_hw->timerawl, n = rx_dma->channel->TRANS_COUNT;
-        if (n != left) { // a byte came: the deadline starts again
-            left  = n;
-            start = now;
-        }
-        if (rx_dma_error || now - start > rx_timeout_ms * 1000U) {
-            ok = false;
-            break;
-        }
-    }
+    serial_rx_wait_t        w = serial_rx_wait_init(timer_hw->timerawl, (uint32_t)rx_dma_size, RX_DMA_BYTE_US, rx_timeout_ms * 1000U);
+    serial_rx_wait_result_t r;
+    do {
+        r = serial_rx_wait_step(&w, dmaChannelIsBusyX(rx_dma), rx_dma->channel->TRANS_COUNT, rx_dma_error, timer_hw->timerawl);
+    } while (r == SERIAL_RX_WAIT_MORE);
     dmaChannelDisableX(rx_dma);
-    return ok;
+    return r == SERIAL_RX_WAIT_DONE;
 }
 #endif
 

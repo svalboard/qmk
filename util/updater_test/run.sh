@@ -155,6 +155,12 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fn
     -I"$root/tests/sval_split/slave_rx_stub" \
     "$root/tests/sval_split/test_slave_rx.c" -o "$out/test_slave_rx"
 "$out/test_slave_rx"
+# When that half gives up on a buffer (serial_rx_wait.h): 3 ms after the last
+# byte, and at most twice the buffer's time on the wire plus 3 ms in all.
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$root/platforms/chibios/drivers/vendor/RP/RP2040" \
+    "$root/tests/sval_split/test_rx_wait.c" -o "$out/test_rx_wait"
+"$out/test_rx_wait"
 # The link light's rules (keyboards/svalboard/link_light.c): armed by a pairing,
 # shown on a loss, cleared when it comes back, dark in USB suspend.
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -O1 -g     -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer     -DSVAL_LINK_HOST_TEST -I"$root/tests/sval_link" -I"$root/keyboards/svalboard"     "$root/tests/sval_link/test_link_light.c" -o "$out/test_link_light"
