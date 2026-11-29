@@ -169,10 +169,16 @@ on a trackball there, as lost motion.
 - QMK's per-scan transactions and the pad snapshot fetch get a 3 ms deadline
   (`SERIAL_USART_SHORT_TIMEOUT`); the other RPCs, the updater's relay among
   them, keep the 20 ms one, because their other end may take time.
-- The half without USB keeps the interrupt receive: a dedicated high-priority
-  thread drains it, and it only receives short requests. It waits 3 ms for
-  the buffer that follows a handshake (the master sends it at once), so the
-  bytes of a transaction the master gave up on are never taken for the next.
+- The half without USB receives each transaction ID by interrupt, and the
+  buffer that follows the handshake by DMA, straight into the transaction's
+  buffer for exactly its length. Byte by byte, a buffer longer than the
+  FIFO lost bytes whenever that half woke more than 80 us late, as it did at
+  deep idle's low clock (12 to 48 MHz). The channel is armed before the
+  handshake goes out and stopped before the transaction's callback runs, so
+  the updater's flash checks never find it busy; it never takes the next
+  transaction's ID, which stays in the FIFO. It waits 3 ms for the buffer
+  (the master sends it at once), so the bytes of a transaction the master
+  gave up on are never taken for the next.
 
 Dev builds (`SVAL_TOUCH_DEV`) count failures by stage on both halves (and,
 on the half with USB, their cost) over the dev command (0xFC op 0x42 action 7).

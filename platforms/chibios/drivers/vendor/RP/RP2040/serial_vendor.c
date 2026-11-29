@@ -100,8 +100,9 @@ thread_reference_t rx_thread        = NULL;
 // interrupt or thread wake is needed per byte, and an interrupt or thread
 // that is late no longer overflows the 8-byte FIFO (which lost bits and
 // failed the transaction). The receive waits for its bytes with its own
-// deadline. The slave keeps the interrupt receive: its high-priority thread
-// drains in time, and it waits for a transaction with no deadline.
+// deadline. The slave waits for a transaction's ID by interrupt (one byte,
+// no deadline) and takes the master's buffer that follows by DMA too
+// (serial_transport_rx_dma_arm and _wait, below).
 #    include "hardware/structs/timer.h"
 static bool                    rx_dma_on = false;
 static const rp_dma_channel_t* rx_dma;
@@ -396,6 +397,69 @@ static bool receive_dma(uint8_t* destination, const size_t size, bool forever) {
 #    endif
     return ok;
 }
+
+// The slave: the master's buffer by DMA.
+//
+// The slave receives a transaction's ID by interrupt, then the buffer that
+// follows its handshake. Byte by byte, that buffer had to be drained from the
+// 8-byte RX FIFO within 80 us (8 bytes at 1 Mbaud): when the slave thread woke
+// later than that (deep idle's low clk_sys, 12 to 48 MHz with flash at 3 MHz),
+// the RX program stalled on a full FIFO, bytes were lost and the transaction
+// failed (presence pings unanswered, RGB syncs failed).
+//
+// Armed before the handshake goes out (the master sends the buffer as soon as
+// it has the handshake), the channel copies the buffer from the FIFO straight
+// into the transaction's buffer as it arrives, for exactly its length, then
+// stops by itself. It never takes a byte past the buffer: the master's next
+// transaction ID, which can follow at once, stays in the FIFO for the next
+// interrupt receive, as before. Nothing is carried between transactions.
+//
+// The channel is busy only between _arm and the end of _wait (or _disarm),
+// all in the slave thread: never during a slave callback, so the updater's
+// checks that no DMA channel is busy (page program, settings reset in
+// update_split.c) always pass. _wait spins, never sleeps, so the main thread
+// (the commit's check, update_commit.c) never runs while it is armed. The
+// longest wait is one buffer on the wire or the deadline, 3 ms.
+static bool rx_dma_slave = false; // the slave has a channel for its buffers
+
+bool serial_transport_rx_dma_arm(uint8_t* destination, size_t size) {
+    if (!rx_dma_slave || size == 0U) return false;
+    dmaChannelDisableX(rx_dma);
+    dmaChannelSetSourceX(rx_dma, (uint32_t)&pio->rxf[rx_state_machine] + 3U); // the byte in bits 31:24
+    dmaChannelSetDestinationX(rx_dma, (uint32_t)destination);
+    dmaChannelSetCounterX(rx_dma, (uint32_t)size);
+    uint32_t dreq = (pio == pio0 ? 4U : 12U) + (uint32_t)rx_state_machine; // DREQ_PIOx_RXn
+    dmaChannelSetModeX(rx_dma, DMA_CTRL_TRIG_DATA_SIZE_BYTE | DMA_CTRL_TRIG_INCR_WRITE | DMA_CTRL_TRIG_TREQ_SEL(dreq) | DMA_CTRL_TRIG_PRIORITY(1U));
+    rx_dma_error = false;
+    dmaChannelEnableX(rx_dma);
+    return true;
+}
+
+// Stops an armed channel (the handshake could not be sent).
+void serial_transport_rx_dma_disarm(void) {
+    if (rx_dma_slave) dmaChannelDisableX(rx_dma);
+}
+
+// Waits for the armed buffer until the receive deadline. A framing or break
+// error means a byte was lost: fail now. The channel is stopped on return,
+// whatever the result; on a failure the caller clears the FIFO
+// (serial_transport_driver_clear), as for a failed interrupt receive.
+bool serial_transport_rx_dma_wait(void) {
+    uint32_t start = timer_hw->timerawl;
+    bool     ok;
+    while (true) {
+        if (!dmaChannelIsBusyX(rx_dma)) { // done: the last byte is written
+            ok = rx_dma->channel->TRANS_COUNT == 0U;
+            break;
+        }
+        if (rx_dma_error || timer_hw->timerawl - start > rx_timeout_ms * 1000U) {
+            ok = false;
+            break;
+        }
+    }
+    dmaChannelDisableX(rx_dma);
+    return ok;
+}
 #endif
 
 static inline bool receive_impl(uint8_t* destination, const size_t size, sysinterval_t timeout) {
@@ -661,4 +725,11 @@ void serial_transport_driver_slave_init(void) {
 #endif
 
     pio_init(tx_pin, rx_pin);
+#if defined(SERIAL_PIO_RX_DMA)
+    // A channel of its own, idle until a buffer (rx_dma_on stays false: the
+    // ID is still received by interrupt). Without one, the buffer is received
+    // by interrupt too, as before.
+    if (!rx_dma) rx_dma = dmaChannelAlloc(RP_DMA_CHANNEL_ID_ANY, RP_DMA_PRIORITY_SERIAL_RX, NULL, NULL);
+    rx_dma_slave = rx_dma != NULL;
+#endif
 }

@@ -148,6 +148,13 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fn
     -I"$root/quantum" -I"$root/quantum/split_common" \
     "$root/tests/sval_split/test_rpc_id.c" -o "$out/test_rpc_id"
 "$out/test_rpc_id"
+# The half without USB's receive (platforms/chibios/drivers/serial_protocol.c,
+# SERIAL_PIO_RX_DMA): the master's buffers by DMA, intact when it wakes late,
+# the channel never busy in a callback and stopped on every failure.
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$root/tests/sval_split/slave_rx_stub" \
+    "$root/tests/sval_split/test_slave_rx.c" -o "$out/test_slave_rx"
+"$out/test_slave_rx"
 # The link light's rules (keyboards/svalboard/link_light.c): armed by a pairing,
 # shown on a loss, cleared when it comes back, dark in USB suspend.
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -O1 -g     -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer     -DSVAL_LINK_HOST_TEST -I"$root/tests/sval_link" -I"$root/keyboards/svalboard"     "$root/tests/sval_link/test_link_light.c" -o "$out/test_link_light"

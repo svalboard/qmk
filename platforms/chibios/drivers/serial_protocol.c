@@ -22,6 +22,10 @@ static inline bool initiate_transaction(uint8_t transaction_id);
 #    include "transaction_id_define.h"
 void          serial_transport_set_timeout_ms(uint32_t ms); // serial_vendor.c
 void          serial_transport_rx_idle(void);               // serial_vendor.c: stop the receive DMA
+// serial_vendor.c: the half without USB takes the master's buffer by DMA.
+bool          serial_transport_rx_dma_arm(uint8_t* destination, size_t size);
+void          serial_transport_rx_dma_disarm(void);
+bool          serial_transport_rx_dma_wait(void);
 volatile bool serial_transport_short_rpc;
 #    ifndef SERIAL_USART_TIMEOUT
 #        define SERIAL_USART_TIMEOUT 20 // as serial_usart.h
@@ -134,7 +138,15 @@ static inline bool react_to_transaction(void) {
     /* Send back the handshake which is XORed as a simple checksum,
      to signal that the slave is ready to receive possible transaction buffers  */
     transaction_id ^= NUM_TOTAL_TRANSACTIONS;
+#if defined(SERIAL_PIO_RX_DMA)
+    // The buffer comes by DMA (serial_vendor.c), armed before the handshake
+    // that lets the master send it. False: no buffer, or no channel.
+    bool dma = serial_transport_rx_dma_arm((uint8_t*)split_trans_initiator2target_buffer(transaction), transaction->initiator2target_buffer_size);
+#endif
     if (unlikely(!serial_transport_send(&transaction_id, sizeof(transaction_id)))) {
+#if defined(SERIAL_PIO_RX_DMA)
+        if (dma) serial_transport_rx_dma_disarm();
+#endif
         SVAL_SLAVE_FAIL(1);
         return false;
     }
@@ -143,8 +155,11 @@ static inline bool react_to_transaction(void) {
     if (transaction->initiator2target_buffer_size) {
 #if defined(SERIAL_PIO_RX_DMA)
         serial_transport_set_timeout_ms(SERIAL_USART_SHORT_TIMEOUT);
+        bool got = dma ? serial_transport_rx_dma_wait() : serial_transport_receive(split_trans_initiator2target_buffer(transaction), transaction->initiator2target_buffer_size);
+#else
+        bool got = serial_transport_receive(split_trans_initiator2target_buffer(transaction), transaction->initiator2target_buffer_size);
 #endif
-        if (unlikely(!serial_transport_receive(split_trans_initiator2target_buffer(transaction), transaction->initiator2target_buffer_size))) {
+        if (unlikely(!got)) {
             SVAL_SLAVE_FAIL(2);
             return false;
         }
