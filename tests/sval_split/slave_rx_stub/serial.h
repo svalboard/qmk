@@ -16,7 +16,7 @@ typedef struct {
 } split_transaction_desc_t;
 
 extern split_transaction_desc_t split_transaction_table[NUM_TOTAL_TRANSACTIONS];
-extern uint8_t                  split_shmem[512];
+extern uint8_t                  split_shmem[4096];
 
 #define split_trans_initiator2target_buffer(trans) (split_shmem + (trans)->initiator2target_offset)
 #define split_trans_target2initiator_buffer(trans) (split_shmem + (trans)->target2initiator_offset)

@@ -5,10 +5,13 @@
 // sends a buffer as soon as it has the handshake, and the next transaction's
 // ID straight after a buffer that has no reply. Time is in byte times on the
 // wire (10 us at 1 Mbaud); a slave that wakes late drains the FIFO that many
-// byte times after a byte arrives.
+// byte times after a byte arrives. A silence longer than the receive deadline
+// is a mark on the wire (GAP): the deadline runs from the last byte, so a
+// 248-byte updater frame that keeps coming is never cut off.
 //
-// Checked: a slave that wakes 12 byte times late gets every buffer longer than
-// the FIFO intact, and every ID after one; without a channel it loses bytes,
+// Checked: a slave that wakes up to 40 byte times late gets every buffer
+// longer than the FIFO intact (up to 248 bytes), and every ID after one;
+// without a channel it loses bytes,
 // as before the fix. The channel is armed only for a transaction with a buffer,
 // before the handshake; never busy in a callback, a reply or a FIFO clear;
 // stopped after a failed handshake and after a buffer cut short.
@@ -19,7 +22,7 @@
 #define SERIAL_PIO_RX_DMA
 #include "../../platforms/chibios/drivers/serial_protocol.c"
 
-uint8_t                  split_shmem[512];
+uint8_t                  split_shmem[4096];
 split_transaction_desc_t split_transaction_table[NUM_TOTAL_TRANSACTIONS];
 
 #define GAP 0x100 // on the wire: a silence longer than the receive deadline
@@ -196,21 +199,21 @@ static void cb_state(uint8_t n, const void *b, uint8_t m, void *r) {
 static void cb_short(uint8_t n, const void *b, uint8_t m, void *r) {
     (void)m, (void)r, check_buffer(n, b, PUT_SHORT);
 }
+static void cb_page(uint8_t n, const void *b, uint8_t m, void *r) {
+    (void)m, (void)r, check_buffer(n, b, PUT_PAGE);
+}
 
 static void setup(void) {
     static const struct {
         uint8_t          i2t, t2i;
         slave_callback_t cb;
     } shape[NUM_TOTAL_TRANSACTIONS] = {
-        [PUT_PING]  = {25, 0, cb_ping},
-        [PUT_RGB]   = {16, 0, cb_rgb},
-        [GET_STATE] = {0, 4, cb_state},
-        [PUT_SHORT] = {4, 2, cb_short},
+        [PUT_PING] = {25, 0, cb_ping}, [PUT_RGB] = {16, 0, cb_rgb}, [GET_STATE] = {0, 4, cb_state}, [PUT_SHORT] = {4, 2, cb_short}, [PUT_PAGE] = {248, 2, cb_page},
     };
     uint16_t off = 0;
     for (unsigned i = 0; i < NUM_TOTAL_TRANSACTIONS; i++) {
-        split_transaction_table[i] = (split_transaction_desc_t){shape[i].i2t, off, shape[i].t2i, (uint16_t)(off + 32), shape[i].cb};
-        off                        = (uint16_t)(off + 64);
+        split_transaction_table[i] = (split_transaction_desc_t){shape[i].i2t, off, shape[i].t2i, (uint16_t)(off + 256), shape[i].cb};
+        off                        = (uint16_t)(off + 512);
     }
 }
 
@@ -230,7 +233,7 @@ static void run(const step_t *s, unsigned n, unsigned late_, bool chan_) {
 }
 
 static const step_t mix[] = {
-    {PUT_PING, 25}, {PUT_RGB, 16}, {GET_STATE, 0}, {PUT_PING, 25}, {PUT_SHORT, 4}, {PUT_RGB, 16}, {PUT_RGB, 16}, {PUT_PING, 25},
+    {PUT_PING, 25}, {PUT_RGB, 16}, {GET_STATE, 0}, {PUT_PING, 25}, {PUT_SHORT, 4}, {PUT_RGB, 16}, {PUT_RGB, 16}, {PUT_PING, 25}, {PUT_PAGE, 248}, {PUT_PAGE, 248},
 };
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -239,7 +242,7 @@ int main(void) {
 
     // On time, either way: everything arrives.
     run(mix, N(mix), 0, false);
-    assert(lost == 0 && got[PUT_PING] == 3 && got[PUT_RGB] == 3 && got[GET_STATE] == 1 && got[PUT_SHORT] == 1 && replies == 2);
+    assert(lost == 0 && got[PUT_PING] == 3 && got[PUT_RGB] == 3 && got[GET_STATE] == 1 && got[PUT_SHORT] == 1 && got[PUT_PAGE] == 2 && replies == 4);
 
     // 12 byte times late (120 us; deep idle's low clock). By interrupt, the
     // buffers longer than the FIFO lose bytes (the failure this fixes)...
@@ -249,7 +252,7 @@ int main(void) {
     // channel is armed once per transaction with a buffer (not GET_STATE).
     for (unsigned l = 0; l <= 40; l++) {
         run(mix, N(mix), l, true);
-        assert(lost == 0 && got[PUT_PING] == 3 && got[PUT_RGB] == 3 && got[GET_STATE] == 1 && got[PUT_SHORT] == 1 && replies == 2);
+        assert(lost == 0 && got[PUT_PING] == 3 && got[PUT_RGB] == 3 && got[GET_STATE] == 1 && got[PUT_SHORT] == 1 && got[PUT_PAGE] == 2 && replies == 4);
         assert(arms == N(mix) - 1 && disarms == 0);
     }
 

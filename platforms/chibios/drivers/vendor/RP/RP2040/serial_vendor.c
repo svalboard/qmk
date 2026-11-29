@@ -419,7 +419,7 @@ static bool receive_dma(uint8_t* destination, const size_t size, bool forever) {
 // checks that no DMA channel is busy (page program, settings reset in
 // update_split.c) always pass. _wait spins, never sleeps, so the main thread
 // (the commit's check, update_commit.c) never runs while it is armed. The
-// longest wait is one buffer on the wire or the deadline, 3 ms.
+// wait lasts one buffer on the wire, or ends 3 ms after the last byte.
 static bool rx_dma_slave = false; // the slave has a channel for its buffers
 
 bool serial_transport_rx_dma_arm(uint8_t* destination, size_t size) {
@@ -440,19 +440,27 @@ void serial_transport_rx_dma_disarm(void) {
     if (rx_dma_slave) dmaChannelDisableX(rx_dma);
 }
 
-// Waits for the armed buffer until the receive deadline. A framing or break
-// error means a byte was lost: fail now. The channel is stopped on return,
-// whatever the result; on a failure the caller clears the FIFO
-// (serial_transport_driver_clear), as for a failed interrupt receive.
+// Waits for the armed buffer. The deadline runs from the last byte, as the
+// interrupt receive's did: the receive fails after rx_timeout_ms with no byte,
+// however long the buffer (a 248-byte updater frame takes 2.5 ms on the wire).
+// A framing or break error means a byte was lost: fail now. The channel is
+// stopped on return, whatever the result; on a failure the caller clears the
+// FIFO (serial_transport_driver_clear), as for a failed interrupt receive.
 bool serial_transport_rx_dma_wait(void) {
     uint32_t start = timer_hw->timerawl;
+    uint32_t left  = rx_dma->channel->TRANS_COUNT;
     bool     ok;
     while (true) {
         if (!dmaChannelIsBusyX(rx_dma)) { // done: the last byte is written
             ok = rx_dma->channel->TRANS_COUNT == 0U;
             break;
         }
-        if (rx_dma_error || timer_hw->timerawl - start > rx_timeout_ms * 1000U) {
+        uint32_t now = timer_hw->timerawl, n = rx_dma->channel->TRANS_COUNT;
+        if (n != left) { // a byte came: the deadline starts again
+            left  = n;
+            start = now;
+        }
+        if (rx_dma_error || now - start > rx_timeout_ms * 1000U) {
             ok = false;
             break;
         }
