@@ -7,7 +7,11 @@
 //   boot) is still found by Get Device ID, whatever was queued, so the build's search never
 //   runs for a stick that is there (S24);
 // - a stick that answers Get Device ID with a byte other than the ACK is asked again, and a
-//   connector with nothing on it is asked once, as before.
+//   connector with nothing on it is asked once, as before;
+// - press to select (bit 0 of RAM 0x2C, the stick's click when pressed) ends as set, on or
+//   off, whatever the stick had, with its other bits kept, at the start and when changed
+//   while the stick streams; the start's old E2 47 2C 00 (a toggle with mask 0) changed
+//   nothing.
 #include <stdio.h>
 #include <string.h>
 #include "../../keyboards/svalboard/trackpoint/trackpoint.c"
@@ -22,7 +26,8 @@ static int failures = 0;
     } while (0)
 
 /* ---- the simulated stick ---- */
-#define STICK_ID 0x01 // what it answers to Get Device ID (any value; checked as sent)
+#define STICK_ID 0x01    // what it answers to Get Device ID (any value; checked as sent)
+#define PTS_DEFAULT 0x50 // RAM 0x2C as the board's Sprintek stick read: press to select off
 
 static const uint8_t packet[3] = {0x08, 0x03, 0xFB}; // no buttons, x +3, y -5
 
@@ -36,7 +41,8 @@ static uint8_t  ram[256];  // the stick's RAM, as E2 47 / 80 / 81 see it
 static uint8_t  e2_sub;    // 0: not in an E2 command, else its sub-command
 static uint8_t  e2_args[2], e2_nargs;
 static int      timeouts, f2_sent;
-static uint8_t  resend_f2; // Get Device IDs the stick answers with RESEND (0xFE)
+static uint8_t  resend_f2;     // Get Device IDs the stick answers with RESEND (0xFE)
+static bool     ignore_toggle; // a stick that ACKs E2 47 and changes nothing
 uint8_t         ps2_error;
 
 static void push(uint8_t b) {
@@ -92,7 +98,7 @@ static void stick_receive(uint8_t data) {
         e2_args[e2_nargs++] = data;
         push(PS2_ACK);
         if (e2_nargs < e2_arg_count(e2_sub)) return;
-        if (e2_sub == 0x47) ram[e2_args[0]] ^= e2_args[1];
+        if (e2_sub == 0x47 && !ignore_toggle) ram[e2_args[0]] ^= e2_args[1];
         if (e2_sub == 0x81) ram[e2_args[0]] = e2_args[1];
         if (e2_sub == 0x80) push(ram[e2_args[0]]);
         e2_sub = 0;
@@ -185,6 +191,7 @@ static void reset_stick(bool on, bool move, int queued, uint32_t start_ms) {
     streaming      = true;
     moving         = move;
     memset(ram, 0, sizeof ram);
+    ram[0x2C] = PTS_DEFAULT;
     e2_sub    = 0;
     timeouts  = 0;
     f2_sent   = 0;
@@ -192,15 +199,17 @@ static void reset_stick(bool on, bool move, int queued, uint32_t start_ms) {
     ps2_error = 0;
     for (int i = 0; i < queued; i++)
         push(packet[i % 3]);
+    ignore_toggle = false;
+    sval_tp_set_press_to_select(false);
 }
 
 // The settings the setup makes: drift correction off (bit 0x10 of 0xFA), the deadzone, no
-// double Z tap, the Z-tap location untouched (its toggle mask is 0), and the stream on.
+// double Z tap, press to select off (the default) and the stream on.
 static void check_setup_applied(void) {
     CHECK(ram[0xFA] & 0x10);
     CHECK(ram[0x92] == 0x15);
     CHECK(ram[0x5E] == 0x00);
-    CHECK(ram[0x2C] == 0x00);
+    CHECK((ram[0x2C] & 0x01) == 0);
     CHECK(streaming);
 }
 
@@ -286,7 +295,94 @@ static void test_second_start_asks_again(void) {
     CHECK(id.detected == SVAL_SENSOR_NO_RESPONSE);
 }
 
+// The start's old bytes for "disable Z tap", E2 47 2C 00, toggle no bit: a stick with press to
+// select on kept it on (the board's stick read 0x50 before and after).
+static void test_old_toggle_mask_zero_changes_nothing(void) {
+    static const uint8_t old_bytes[] = {0xE2, 0x47, 0x2C, 0x00};
+    reset_stick(true, false, 0, 1000);
+    ram[0x2C] = PTS_DEFAULT | 0x01;
+    for (unsigned i = 0; i < sizeof old_bytes; i++)
+        ps2_host_send(old_bytes[i]);
+    printf("old E2 47 2C 00: 0x2C 0x51 -> 0x%02X\n", ram[0x2C]);
+    CHECK(ram[0x2C] == (PTS_DEFAULT | 0x01));
+}
+
+// At the start, press to select ends as set, from either value the stick had, its other bits
+// kept, the setting read back as confirmed, and nothing left in the queue.
+static void test_start_sets_press_to_select(void) {
+    for (int want = 0; want <= 1; want++) {
+        for (int had = 0; had <= 1; had++) {
+            reset_stick(true, false, 0, 1000);
+            ram[0x2C] = PTS_DEFAULT | had;
+            sval_tp_set_press_to_select(want);
+            pointing_device_init_kb();
+            uint8_t reg = 0;
+            bool    ok  = sval_tp_press_to_select_confirmed(&reg);
+            printf("start, press to select %s, stick had 0x%02X: 0x2C = 0x%02X, read back 0x%02X (%s)\n", want ? "on" : "off", PTS_DEFAULT | had, ram[0x2C], reg, ok ? "confirmed" : "NOT confirmed");
+            CHECK(ram[0x2C] == (PTS_DEFAULT | want));
+            CHECK(ok);
+            CHECK(reg == ram[0x2C]);
+            CHECK(timeouts == 0);
+            CHECK(streaming);
+            CHECK(q_len == 0);
+        }
+    }
+}
+
+// A stick that ignores the toggle gets the byte written (E2 81 2C).
+static void test_toggle_ignored_written(void) {
+    for (int want = 0; want <= 1; want++) {
+        reset_stick(true, false, 0, 1000);
+        ram[0x2C]     = PTS_DEFAULT | !want;
+        ignore_toggle = true;
+        sval_tp_set_press_to_select(want);
+        pointing_device_init_kb();
+        CHECK(ram[0x2C] == (PTS_DEFAULT | want));
+        CHECK(sval_tp_press_to_select_confirmed(NULL));
+    }
+}
+
+// Changed while the stick streams (moving): the next poll sets it, both ways, and the stream
+// is back on with nothing but whole packets queued for the reader.
+static void test_runtime_change(void) {
+    reset_stick(true, true, 0, 1000);
+    pointing_device_init_kb();
+    for (int i = 0; i < 4; i++) {
+        bool want = (i % 2) == 0;
+        advance(23); // part way through a packet period
+        sval_tp_set_press_to_select(want);
+        CHECK(!sval_tp_press_to_select_confirmed(NULL)); // waits for the poll
+        pointing_device_driver_get_report((report_mouse_t){0});
+        uint8_t reg = 0;
+        bool    ok  = sval_tp_press_to_select_confirmed(&reg);
+        printf("runtime, press to select %s: 0x2C = 0x%02X (%s)\n", want ? "on" : "off", ram[0x2C], ok ? "confirmed" : "NOT confirmed");
+        CHECK(ram[0x2C] == (PTS_DEFAULT | want));
+        CHECK(ok && reg == ram[0x2C]);
+        CHECK(streaming);
+        CHECK(q_len % 3 == 0);
+        for (int b = 0; b < q_len; b += 3)
+            CHECK(queue[(q_head + b) % sizeof queue] == packet[0]);
+    }
+    CHECK(timeouts == 0);
+}
+
+// No stick: a change asks nothing of the bus.
+static void test_runtime_change_no_stick(void) {
+    reset_stick(false, false, 0, 1000);
+    pointing_device_init_kb();
+    int before = timeouts;
+    sval_tp_set_press_to_select(true);
+    pointing_device_driver_get_report((report_mouse_t){0});
+    CHECK(timeouts == before);
+    CHECK(!sval_tp_press_to_select_confirmed(NULL));
+}
+
 int main(void) {
+    test_old_toggle_mask_zero_changes_nothing();
+    test_start_sets_press_to_select();
+    test_toggle_ignored_written();
+    test_runtime_change();
+    test_runtime_change_no_stick();
     test_start_waits_for_no_missing_reply();
     test_drift_bit_already_set();
     test_found_while_streaming();

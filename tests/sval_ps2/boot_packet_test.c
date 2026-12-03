@@ -14,7 +14,7 @@
 //   are on afterwards;
 // - a real first movement is reported, no packet lost;
 // - a stick that resets itself mid-stream (0xAA 0x00 alone) makes no click
-//   and gets its setup back;
+//   and gets its setup back, press to select (RAM 0x2C bit 0) as set included;
 // - a stray byte (packets out of step) or a lost byte makes no click and the
 //   stream recovers at the next packet; an overflow packet is dropped.
 #include <stdio.h>
@@ -72,6 +72,7 @@ static void ram_defaults(void) {
     ram[0x92] = 0x08; // deadzone
     ram[0x5E] = 0x01; // double Z tap
     ram[0xFA] = 0x00;
+    ram[0x2C] = 0x50; // press to select off, as the board's stick read
 }
 
 static void tick(void) {
@@ -221,6 +222,8 @@ static void check_set_up(void) {
     CHECK(streaming);
     CHECK(ram[0x92] == 0x15);
     CHECK(ram[0x5E] == 0x00);
+    CHECK((ram[0x2C] & 0x01) == sval_tp_press_to_select());
+    CHECK(sval_tp_press_to_select_confirmed(NULL));
 }
 
 // Hands off at boot: nothing reaches the PC, and the stick ends up set up and
@@ -276,6 +279,33 @@ static void test_hot_reset(void) {
     }
 }
 
+// Press to select on: set at boot, and set again after the stick resets itself
+// mid-stream and comes back with it off.
+static void test_hot_reset_press_to_select(void) {
+    reset_all(true, true);
+    sval_tp_set_press_to_select(true);
+    boot();
+    run(200);
+    CHECK(ram[0x2C] == 0x51);
+    while (arrived())
+        run(1);
+    push_at(now_ms + 4, 0xAA);
+    push_at(now_ms + 5, 0x00);
+    streaming = false;
+    ram_defaults();
+    next_packet = now_ms + 400;
+    run(1000);
+    printf("reset mid-stream, press to select on: 0x2C = 0x%02X\n", ram[0x2C]);
+    CHECK(ram[0x2C] == 0x51);
+    CHECK(reports_button == 0);
+    CHECK(reports_jump == 0);
+    check_set_up();
+    sval_tp_set_press_to_select(false);
+    run(50);
+    CHECK(ram[0x2C] == 0x50);
+    check_set_up();
+}
+
 // A stray byte puts the reader out of step; a lost byte leaves a packet short;
 // an overflow packet carries counts the stick couldn't send. No click, no
 // jump, and the stream is back in step at once.
@@ -321,6 +351,7 @@ int main(void) {
     test_boot_hands_off();
     test_boot_moving();
     test_hot_reset();
+    test_hot_reset_press_to_select();
     test_bad_bytes();
     if (failures) {
         printf("%d failure(s)\n", failures);
