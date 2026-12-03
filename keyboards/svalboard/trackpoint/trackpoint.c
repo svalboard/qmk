@@ -8,6 +8,7 @@
 #include "svalboard.h"
 #include "pointing_detect.h"
 #include "pointer_speed.h"
+#include "trackpoint.h"
 
 // Whether a PS/2 device answered Get Device ID at init, and the ID it sent.
 static bool    tp_found = false;
@@ -65,6 +66,73 @@ static void tp_drain_rx(void) {
 
 static void tp_configure(void);
 
+// ---- Press to select (the IBM TrackPoint command set, as in Linux's
+// drivers/input/mouse/trackpoint.c): E2 80 <addr> reads a RAM byte (the value
+// follows the ACKs), E2 47 <addr> <mask> toggles the bits set in <mask>, and
+// E2 81 <addr> <value> writes a byte. Press to select is bit 0 of 0x2C.
+#define TP_COMMAND 0xE2
+#define TP_READ_MEM 0x80
+#define TP_WRITE_MEM 0x81
+#define TP_TOGGLE 0x47
+#define TP_REG_PTSON 0x2C
+#define TP_MASK_PTSON 0x01
+
+static bool          tp_pts_on = SVAL_TP_PRESS_TO_SELECT;
+static volatile bool tp_pts_pending;  // a change waits for the pointing poll
+static bool          tp_pts_ok;       // the last read back matched tp_pts_on
+static uint8_t       tp_pts_reg;      // 0x2C as last read
+
+// Sends E2 and its arguments; true when the stick ACKed every byte.
+static bool tp_command(uint8_t sub, uint8_t addr, uint8_t value, uint8_t nargs) {
+    ps2_error = PS2_ERR_NONE;
+    bool ok   = ps2_host_send(TP_COMMAND) == PS2_ACK;
+    ok        = ps2_host_send(sub) == PS2_ACK && ok;
+    ok        = ps2_host_send(addr) == PS2_ACK && ok;
+    if (nargs > 1) ok = ps2_host_send(value) == PS2_ACK && ok;
+    return ok && ps2_error == PS2_ERR_NONE;
+}
+
+static bool tp_read_mem(uint8_t addr, uint8_t *value) {
+    if (!tp_command(TP_READ_MEM, addr, 0, 1)) return false;
+    *value = ps2_host_recv_response();
+    return ps2_error == PS2_ERR_NONE;
+}
+
+// Reads 0x2C and changes it only if bit 0 differs from the setting, then reads
+// it back. A toggle with mask 0 (what the start sent before) changes nothing.
+// The toggle is what Linux sends; a stick that ignores it gets the byte written.
+static void tp_apply_press_to_select(void) {
+    uint8_t reg;
+    bool    want = tp_pts_on;
+    tp_pts_ok    = false;
+    if (!tp_read_mem(TP_REG_PTSON, &reg)) return;
+    if (((reg & TP_MASK_PTSON) != 0) != want) {
+        tp_command(TP_TOGGLE, TP_REG_PTSON, TP_MASK_PTSON, 2);
+        if (!tp_read_mem(TP_REG_PTSON, &reg)) return;
+        if (((reg & TP_MASK_PTSON) != 0) != want) {
+            tp_command(TP_WRITE_MEM, TP_REG_PTSON, reg ^ TP_MASK_PTSON, 2);
+            if (!tp_read_mem(TP_REG_PTSON, &reg)) return;
+        }
+    }
+    tp_pts_reg = reg;
+    tp_pts_ok  = ((reg & TP_MASK_PTSON) != 0) == want;
+}
+
+void sval_tp_set_press_to_select(bool on) {
+    tp_pts_on      = on;
+    tp_pts_ok      = false;
+    tp_pts_pending = true;
+}
+
+bool sval_tp_press_to_select(void) {
+    return tp_pts_on;
+}
+
+bool sval_tp_press_to_select_confirmed(uint8_t *reg) {
+    if (reg) *reg = tp_pts_reg;
+    return tp_pts_ok && !tp_pts_pending;
+}
+
 // Override get_report to apply axis rotation for svalboard orientation, then the Pointer speed
 report_mouse_t pointing_device_driver_get_report(report_mouse_t mouse_report) {
     mouse_report = ps2_mouse_get_report(mouse_report);
@@ -76,6 +144,17 @@ report_mouse_t pointing_device_driver_get_report(report_mouse_t mouse_report) {
         ps2_mouse_disable_data_reporting();
         tp_drain_rx();
         tp_configure();
+    }
+
+    // Press to select changed: the stream stops while the stick is set, so the
+    // commands read their own ACKs and the packets after start on a boundary.
+    if (tp_pts_pending && tp_found) {
+        tp_pts_pending = false;
+        tp_drain_rx();
+        ps2_mouse_disable_data_reporting();
+        tp_drain_rx();
+        tp_apply_press_to_select();
+        ps2_mouse_enable_data_reporting();
     }
 
     // 90° rotation: x=y, y=-x
@@ -125,11 +204,11 @@ void pointing_device_init_kb(void) {
 // The stick's settings, then the stream on: at the start, and again when the stick
 // resets itself mid-stream (a power dip), which puts them back at their defaults.
 static void tp_configure(void) {
-    // Disable Z-tap
-    PS2_MOUSE_SEND(0xE2, "pts: 0xE2");
-    PS2_MOUSE_SEND(0x47, "pts: 0x47");
-    PS2_MOUSE_SEND(0x2C, "pts: 0x2C");
-    PS2_MOUSE_SEND(0x00, "pts: 0x00");  // 01 turns on Z tap, 00 turns off
+    // Press to select (Z tap) as set; off unless a build or a setting turns it on.
+    if (tp_found) {
+        tp_pts_pending = false;
+        tp_apply_press_to_select();
+    }
 
     // Disable drift correction (Sprintek command)
     uint8_t val;
