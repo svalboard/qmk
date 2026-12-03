@@ -32,5 +32,11 @@ class TrackPointRecalibrateTests(unittest.TestCase):
         build_and_run(self, 'trackpoint_test.c', [HERE / 'tp_stubs', ROOT / 'modules/svalboard/pointing_device_ps2', ROOT / 'keyboards/svalboard'])
 
 
+class TrackPointBootPacketTests(unittest.TestCase):
+    """pointing_device_ps2.c + trackpoint.c: the stick's late self-test result (0xAA 0x00) is never read as a packet (a click and a jump at boot); bad packets resync; a reset mid-stream gets the setup back."""
+    def test_boot_and_stream_packets(self):
+        build_and_run(self, 'boot_packet_test.c', [HERE / 'ps2m_stubs', HERE / 'tp_stubs', ROOT / 'modules/svalboard/pointing_device_ps2', ROOT / 'keyboards/svalboard'])
+
+
 if __name__ == '__main__':
     unittest.main()

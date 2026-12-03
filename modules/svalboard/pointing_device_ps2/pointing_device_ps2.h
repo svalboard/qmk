@@ -118,6 +118,13 @@ typedef struct __attribute__((packed)) {
 #ifndef PS2_MOUSE_INIT_DELAY
 #    define PS2_MOUSE_INIT_DELAY 1000
 #endif
+// How long the start waits after Reset for the device's self-test result. A
+// TrackPoint takes ~340 ms; the PS/2 spec allows 500 ms.
+#ifndef PS2_MOUSE_SELF_TEST_MS
+#    define PS2_MOUSE_SELF_TEST_MS 1000
+#endif
+#define PS2_MOUSE_SELF_TEST_PASSED 0xAA
+#define PS2_MOUSE_SELF_TEST_FAILED 0xFC
 
 // Resolution values (counts per mm)
 typedef enum ps2_mouse_resolution_e {
@@ -153,3 +160,7 @@ bool           ps2_mouse_init(void);
 report_mouse_t ps2_mouse_get_report(report_mouse_t mouse_report);
 uint16_t       ps2_mouse_get_cpi(void);
 void           ps2_mouse_set_cpi(uint16_t cpi);
+
+// True once after the stream reader saw the device's self-test result (0xAA 0x00)
+// mid-stream: the device reset itself and needs its setup sent again.
+bool ps2_mouse_take_reset(void);

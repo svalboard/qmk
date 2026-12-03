@@ -110,6 +110,9 @@ void ps2_mouse_enable_data_reporting(void) {
 report_mouse_t ps2_mouse_get_report(report_mouse_t r) {
     return r;
 }
+bool ps2_mouse_take_reset(void) {
+    return false;
+}
 void sval_tp_scale(sval_tp_scale_t *s, uint16_t cpi, int32_t x, int32_t y, int32_t *ox, int32_t *oy) {
     (void)s, (void)cpi;
     *ox = x, *oy = y;

@@ -52,9 +52,31 @@ uint16_t pointing_device_driver_get_cpi(void) {
 }
 #endif
 
+// Drops every byte waiting in the PS/2 receive queue. While the stick streams,
+// motion bytes and command ACKs share that queue, and ps2_host_send() takes the
+// next byte in it as its ACK, so stale bytes must go before a command is sent.
+// The short wait lets a byte already on the wire land first (one takes ~1.1 ms).
+static void tp_drain_rx(void) {
+    wait_ms(2);
+    while (pbuf_has_data()) {
+        ps2_host_recv();
+    }
+}
+
+static void tp_configure(void);
+
 // Override get_report to apply axis rotation for svalboard orientation, then the Pointer speed
 report_mouse_t pointing_device_driver_get_report(report_mouse_t mouse_report) {
     mouse_report = ps2_mouse_get_report(mouse_report);
+
+    // The stick reset itself mid-stream (the PS/2 module saw its self-test result):
+    // its settings are back at their defaults and its stream may be off.
+    if (ps2_mouse_take_reset()) {
+        tp_drain_rx();
+        ps2_mouse_disable_data_reporting();
+        tp_drain_rx();
+        tp_configure();
+    }
 
     // 90° rotation: x=y, y=-x
     int16_t swap = mouse_report.x;
@@ -95,6 +117,14 @@ void pointing_device_init_kb(void) {
     }
     tp_id = tp_found ? ps2_host_recv_response() : 0;
 
+    tp_configure();
+
+    pointing_device_init_user();
+}
+
+// The stick's settings, then the stream on: at the start, and again when the stick
+// resets itself mid-stream (a power dip), which puts them back at their defaults.
+static void tp_configure(void) {
     // Disable Z-tap
     PS2_MOUSE_SEND(0xE2, "pts: 0xE2");
     PS2_MOUSE_SEND(0x47, "pts: 0x47");
@@ -128,19 +158,6 @@ void pointing_device_init_kb(void) {
     PS2_MOUSE_SEND(0x00, "pts: 0x00");
 
     ps2_mouse_enable_data_reporting();
-
-    pointing_device_init_user();
-}
-
-// Drops every byte waiting in the PS/2 receive queue. While the stick streams,
-// motion bytes and command ACKs share that queue, and ps2_host_send() takes the
-// next byte in it as its ACK, so stale bytes must go before a command is sent.
-// The short wait lets a byte already on the wire land first (one takes ~1.1 ms).
-static void tp_drain_rx(void) {
-    wait_ms(2);
-    while (pbuf_has_data()) {
-        ps2_host_recv();
-    }
 }
 
 void recalibrate_pointer(void) {
