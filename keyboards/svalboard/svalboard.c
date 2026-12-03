@@ -637,7 +637,7 @@ void output_keyboard_info(void) {
 }
 
 // STATUS_REPORT (Sval 0x3F): data is [page] [arg] in; the page out
-// (status_report.h, docs/protocol.md "Status report"). Unknown page: format 0.
+// (status_report.h, docs/protocol.md "Device Status"). Unknown page: format 0.
 void sval_status_report_kb(uint8_t *data, uint8_t length) {
     const uint8_t page = data[0], arg = length > 1 ? data[1] : 0;
     if (page == SVAL_STATUS_PAGE_STATE) {

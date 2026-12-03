@@ -917,7 +917,7 @@ bool sval_handle_command(uint8_t *data, uint8_t length) {
 
         case sval_cmd_status_report: {
             // Request:  [0xDF] [0x3F] [page] [arg]
-            // Response: [0xDF] [0x3F] [page] [format] [...] (keyboards/svalboard/docs/protocol.md, "Status report")
+            // Response: [0xDF] [0x3F] [page] [format] [...] (keyboards/svalboard/docs/protocol.md, "Device Status")
             if (length > 3) sval_status_report_kb(&data[2], length - 2);
             break;
         }

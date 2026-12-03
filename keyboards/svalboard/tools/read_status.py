@@ -4,7 +4,7 @@
     python3 read_status.py --serial sval:E465B0621725122B [--raw]
 
 Prints GET_INFO byte 22 (the fifth feature byte), the build text (page 1)
-and every field of the state (page 0), as docs/protocol.md "Status report"
+and every field of the state (page 0), as docs/protocol.md "Device Status"
 describes them. --raw also prints page 0's bytes. Needs hidapi.
 """
 import argparse

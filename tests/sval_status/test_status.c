@@ -164,16 +164,14 @@ static void test_text(void) {
     sval_status_t s       = sample();
     const char    build[] = "svalboard/either:sval @ x4.6.7-3-gdeadbeef";
     int           lines   = count_lines(&s, build, all, sizeof all);
-    CHECK(lines == 9, "lines %d", lines);
-    CHECK(strncmp(all, "Svalboard status report. Firmware svalboard/either:sval @ x4.6.7-3-gdeadbeef\n", 77) == 0, "first line:\n%s", all);
-    CHECK(strstr(all, "Left pointer, scroll mode off, 800 CPI. Right pointer, scroll mode on, 16000 CPI.") != NULL, "pointers");
-    CHECK(strstr(all, "Computer macOS, Mac mode on. Axis scroll lock off. Natural scroll on.") != NULL, "computer");
-    CHECK(strstr(all, "Auto Mouse on, left on, right off, timeout 650 ms.") != NULL, "auto mouse");
-    CHECK(strstr(all, "Boost 2x 3x 5x, held 1 0 2, toggled off off on, multiplier 5.") != NULL, "boost");
-    CHECK(strstr(all, "Hardware revision B (FlipFET). Scan wait 45 us before, 90 us after. Optical debounce on.") != NULL, "scan");
-    CHECK(strstr(all, "Scan period 1000 us. Light idle 10 ms, after 5000 ms. Deep idle 20 ms, after 300 s.") != NULL, "idle");
-    CHECK(strstr(all, "Measured frame 100003 us, LED on 123 us, now light idle.") != NULL, "measured");
-    CHECK(strstr(all, "pointer rest on, RGB dim off, CPU sleep off, low clock off at 24 MHz, long naps on. Clock now 125 MHz.") != NULL, "power");
+    CHECK(lines == 7, "lines %d", lines);
+    CHECK(strncmp(all, "svalboard/either:sval @ x4.6.7-3-gdeadbeef\nLeft Ptr:", 52) == 0, "first line is the build text, no title:\n%s", all);
+    CHECK(strstr(all, "Left Ptr: Scroll no, CPI: 800, Right Ptr: Scroll yes, CPI: 16000\n") != NULL, "pointers");
+    CHECK(strstr(all, "Axis Scroll Lock: no (is Mac: 1), Natural Scroll: yes, Mouse Layer: yes (left: yes, right: no), Mouse Layer Timeout: 650 ms (-1 = none)\n") != NULL, "mouse");
+    CHECK(strstr(all, "BOOST: hold[2,3,5]=1,0,2  tg[2,3,5]=0,0,1  mult=5\n") != NULL, "boost");
+    CHECK(strstr(all, "HW rev: B (flipfet), Scan timing: pre 45 us, post 90 us, Optical debounce: on\n") != NULL, "scan");
+    CHECK(strstr(all, "Scan period: 1000 us; light idle 10 ms after 5000 ms; deep idle 20 ms after 300 s; measured frame 100003 us, LED on 123 us, stage 1\n") != NULL, "idle");
+    CHECK(strstr(all, "Idle power: pointer rest on, RGB dim off, CPU sleep off, low clock in deep idle off (24 MHz), long naps on; clock now 125 MHz\n") != NULL, "power");
     CHECK(strstr(all, "Settings") == NULL, "no storage notices");
 
     // Storage notices, no timeout, unpaced, never, every OS.
@@ -181,9 +179,9 @@ static void test_text(void) {
     s.am_timeout_ms = -1;
     s.period_us = s.idle_after_ms = s.deep_after_s = 0;
     lines                                          = count_lines(&s, build, all, sizeof all);
-    CHECK(lines == 11, "lines with notices %d", lines);
-    CHECK(strstr(all, "Settings were reset") && strstr(all, "Settings cannot be saved"), "notices");
-    CHECK(strstr(all, "no timeout") && strstr(all, "Scan period unpaced. Light idle 10 ms, never. Deep idle 20 ms, never."), "never:\n%s", all);
+    CHECK(lines == 9, "lines with notices %d", lines);
+    CHECK(strstr(all, "Settings were reset: storage could not be read. Reload your layout file.\n") && strstr(all, "Settings can't be saved right now: changes will be lost on restart. Unplug and reconnect, then check again.\n"), "notices");
+    CHECK(strstr(all, "Mouse Layer Timeout: -1 ms (-1 = none)") && strstr(all, "Scan period: 0 us;"), "no timeout, unpaced:\n%s", all);
     for (uint8_t os = 0; os < 8; os++) {
         s.host_os = os;
         count_lines(&s, build, all, sizeof all);

@@ -71,80 +71,45 @@ static const char *on_off(bool on) {
     return on ? "on" : "off";
 }
 
-static const char *os_name(uint8_t os) {
-    switch (os) {
-        case 1:
-            return "Linux";
-        case 2:
-            return "Windows";
-        case 3:
-            return "macOS";
-        case 4:
-            return "iOS";
-        default:
-            return "not known";
-    }
+static const char *yes_no(bool on) {
+    return on ? "yes" : "no";
 }
 
-// "after 5000 ms" or "never"; buf holds the words.
-static const char *after_or_never(char *buf, size_t n, uint16_t v, const char *unit) {
-    if (v == 0) return "never";
-    snprintf(buf, n, "after %u %s", v, unit);
-    return buf;
-}
-
+// The typed report: the old SV_OUTPUT_STATUS text, line for line. Only the
+// unit names are standard (CPI, ms, s, us, MHz). The detected OS is data
+// only; Keybard shows it.
 bool sval_status_text_line(const sval_status_t *s, const char *build, uint8_t line, char *buf, size_t n) {
     if (n == 0) return false;
-    buf[0]        = '\0';
+    buf[0]          = '\0';
     const uint8_t a = s->flags_a, b = s->flags_b;
-    char          w1[24], w2[24];
     switch (line) {
         case 0:
-            // The name Keybard and support use, then the build text as is,
-            // still ending in Enter if a long one is cut short.
-            if (snprintf(buf, n, "Svalboard status report. Firmware %s\n", build) >= (int)n && n > 1) buf[n - 2] = '\n';
+            // The build text as is, still ending in Enter if a long one is cut short.
+            if (snprintf(buf, n, "%s\n", build) >= (int)n && n > 1) buf[n - 2] = '\n';
             break;
         case 1:
-            if (b & SVAL_STATUS_B_STORAGE_RESET) snprintf(buf, n, "Settings were reset because storage could not be read. Load a saved backup.\n");
+            if (b & SVAL_STATUS_B_STORAGE_RESET) snprintf(buf, n, "Settings were reset: storage could not be read. Reload your layout file.\n");
             break;
         case 2:
-            if (b & SVAL_STATUS_B_WRITE_FAILED) snprintf(buf, n, "Settings cannot be saved now, changes will be lost on restart. Unplug and reconnect, then check again.\n");
+            if (b & SVAL_STATUS_B_WRITE_FAILED) snprintf(buf, n, "Settings can't be saved right now: changes will be lost on restart. Unplug and reconnect, then check again.\n");
             break;
         case 3:
-            snprintf(buf, n, "Left pointer, scroll mode %s, %u CPI. Right pointer, scroll mode %s, %u CPI.\n", on_off(a & SVAL_STATUS_A_LEFT_SCROLL), s->left_cpi, on_off(a & SVAL_STATUS_A_RIGHT_SCROLL), s->right_cpi);
+            snprintf(buf, n, "Left Ptr: Scroll %s, CPI: %u, Right Ptr: Scroll %s, CPI: %u\n", yes_no(a & SVAL_STATUS_A_LEFT_SCROLL), s->left_cpi, yes_no(a & SVAL_STATUS_A_RIGHT_SCROLL), s->right_cpi);
             break;
         case 4:
-            snprintf(buf, n, "Computer %s, Mac mode %s. Axis scroll lock %s. Natural scroll %s.\n", os_name(s->host_os), on_off(a & SVAL_STATUS_A_MAC), on_off(a & SVAL_STATUS_A_AXIS_LOCK), on_off(a & SVAL_STATUS_A_NATURAL_SCROLL));
+            snprintf(buf, n, "Axis Scroll Lock: %s (is Mac: %d), Natural Scroll: %s, Mouse Layer: %s (left: %s, right: %s), Mouse Layer Timeout: %ld ms (-1 = none)\n", yes_no(a & SVAL_STATUS_A_AXIS_LOCK), (a & SVAL_STATUS_A_MAC) ? 1 : 0, yes_no(a & SVAL_STATUS_A_NATURAL_SCROLL), yes_no(a & SVAL_STATUS_A_AUTO_MOUSE), yes_no(a & SVAL_STATUS_A_LEFT_AUTO_MOUSE), yes_no(a & SVAL_STATUS_A_RIGHT_AUTO_MOUSE), (long)s->am_timeout_ms);
             break;
         case 5:
-            if (s->am_timeout_ms < 0)
-                snprintf(w1, sizeof w1, "no timeout");
-            else
-                snprintf(w1, sizeof w1, "timeout %ld ms", (long)s->am_timeout_ms);
-            snprintf(buf, n, "Auto Mouse %s, left %s, right %s, %s.\n", on_off(a & SVAL_STATUS_A_AUTO_MOUSE), on_off(a & SVAL_STATUS_A_LEFT_AUTO_MOUSE), on_off(a & SVAL_STATUS_A_RIGHT_AUTO_MOUSE), w1);
+            snprintf(buf, n, "BOOST: hold[2,3,5]=%u,%u,%u  tg[2,3,5]=%d,%d,%d  mult=%u\n", s->boost_hold[0], s->boost_hold[1], s->boost_hold[2], (s->boost_toggle & 1) ? 1 : 0, (s->boost_toggle & 2) ? 1 : 0, (s->boost_toggle & 4) ? 1 : 0, s->boost_mult);
             break;
         case 6:
-            snprintf(buf, n, "Boost 2x 3x 5x, held %u %u %u, toggled %s %s %s, multiplier %u.\n", s->boost_hold[0], s->boost_hold[1], s->boost_hold[2], on_off(s->boost_toggle & 1), on_off(s->boost_toggle & 2), on_off(s->boost_toggle & 4), s->boost_mult);
+            snprintf(buf, n, "HW rev: %s, Scan timing: pre %u us, post %u us, Optical debounce: %s\n", (b & SVAL_STATUS_B_HW_REV_B) ? "B (flipfet)" : "A", s->prewait_us, s->postwait_us, on_off(b & SVAL_STATUS_B_OPTICAL_DEBOUNCE));
             break;
         case 7:
-            snprintf(buf, n, "Hardware revision %s. Scan wait %u us before, %u us after. Optical debounce %s.\n", (b & SVAL_STATUS_B_HW_REV_B) ? "B (FlipFET)" : "A", s->prewait_us, s->postwait_us, on_off(b & SVAL_STATUS_B_OPTICAL_DEBOUNCE));
+            snprintf(buf, n, "Scan period: %u us; light idle %u ms after %u ms; deep idle %u ms after %u s; measured frame %lu us, LED on %u us, stage %u\n", s->period_us, s->idle_period_ms, s->idle_after_ms, s->deep_period_ms, s->deep_after_s, (unsigned long)s->frame_us, s->led_us, s->stage);
             break;
         case 8:
-            if (s->period_us)
-                snprintf(w1, sizeof w1, "%u us", s->period_us);
-            else
-                snprintf(w1, sizeof w1, "unpaced");
-            {
-                char a1[24], a2[24];
-                snprintf(buf, n, "Scan period %s. Light idle %u ms, %s. Deep idle %u ms, %s.\n", w1, s->idle_period_ms, after_or_never(a1, sizeof a1, s->idle_after_ms, "ms"), s->deep_period_ms, after_or_never(a2, sizeof a2, s->deep_after_s, "s"));
-            }
-            break;
-        case 9:
-            snprintf(w2, sizeof w2, "%s", s->stage == 2 ? "deep idle" : s->stage == 1 ? "light idle" : "active");
-            snprintf(buf, n, "Measured frame %lu us, LED on %u us, now %s.\n", (unsigned long)s->frame_us, s->led_us, w2);
-            break;
-        case 10:
-            snprintf(buf, n, "Idle power, pointer rest %s, RGB dim %s, CPU sleep %s, low clock %s at %u MHz, long naps %s. Clock now %u MHz.\n", on_off(s->idle_flags & 0x01), on_off(s->idle_flags & 0x02), on_off(s->idle_flags & 0x04), on_off(s->idle_flags & 0x08), s->deep_mhz, on_off(s->idle_flags & 0x10), s->clock_mhz);
+            snprintf(buf, n, "Idle power: pointer rest %s, RGB dim %s, CPU sleep %s, low clock in deep idle %s (%u MHz), long naps %s; clock now %u MHz\n", on_off(s->idle_flags & 0x01), on_off(s->idle_flags & 0x02), on_off(s->idle_flags & 0x04), on_off(s->idle_flags & 0x08), s->deep_mhz, on_off(s->idle_flags & 0x10), s->clock_mhz);
             break;
         default:
             return false;

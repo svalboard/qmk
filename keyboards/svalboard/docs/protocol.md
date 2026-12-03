@@ -345,7 +345,7 @@ STATS (`op 1`), over the newest bins:
 
 - While on, each key event prints one line, `KL: kc: 0x<keycode> (<name>), col: <c>, row: <r>, pressed: <0|1>, time: <ms>, int: <0|1>, count: <n>`, as do the firmware's other debug lines.
 
-## Status report
+## Device Status
 
 `STATUS_REPORT` (`0x3F`) returns the report the Output Status key (`SV_OUTPUT_STATUS`) types, as data, so a host app can show it whatever keyboard layout the computer uses. It is a snapshot of what the board runs now, read when asked: settings changed on the board (a DPI key, Scroll Mode) show at once.
 
@@ -383,7 +383,7 @@ STATS (`op 1`), over the newest bins:
 
 **Page 1, the build:** `QMK_KEYBOARD:QMK_KEYMAP @ QMK_VERSION`, from byte `<arg>`: `DF 3F 01 <format> <total> <offset> <n> <n bytes>`. A host reads from offset 0, adding `n`, until it has `total` bytes; `n` is `0` past the end.
 
-The typed report has the same content, in standard units: ms, s, MHz and CPI, with "us" for microseconds because `send_string()` can't type the micro sign. Its first line names it "Svalboard status report", as Keybard does. `send_string()` types US key positions, so on other keyboard layouts some characters come out as others; the typed report is the fallback, and this command is the way to read the report on any layout.
+The typed report keeps the Output Status wording, line for line, with the build text first and no title line. Its units are standard: ms, s, MHz and CPI, and "us" for microseconds because `send_string()` cannot type the micro sign. Keybard shows the same facts as Device Status; the detected OS is in the data only. `send_string()` types US key positions, so on other keyboard layouts some characters come out as others; the typed report is the fallback, and this command is the way to read the report on any layout.
 
 ## Debounce mode
 

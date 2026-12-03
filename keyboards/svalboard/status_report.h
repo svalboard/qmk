@@ -3,7 +3,7 @@
 
 // The board's status report, in one place for both of its outputs:
 // - STATUS_REPORT (Sval 0x3F) returns it as data, for a host app to show
-//   (docs/protocol.md, "Status report").
+//   (docs/protocol.md, "Device Status").
 // - SV_OUTPUT_STATUS types it as text, in standard units (ms, s, MHz, CPI;
 //   "us" for microseconds, as send_string() can't type the micro sign).
 //   send_string() types US key positions, so on another keyboard layout some
