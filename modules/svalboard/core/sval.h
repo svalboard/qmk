@@ -159,6 +159,7 @@ enum sval_feature_flags4 {
 enum sval_feature_flags5 {
     sval_flag5_app_rules     = (1 << 0), // 0x40 and 0x41: app rules (keyboards/svalboard/docs/protocol.md)
     sval_flag5_status_report = (1 << 1), // 0x3F: the status report SV_OUTPUT_STATUS types, as data
+    sval_flag5_leader_fallback = (1 << 2), // SV_LEAD_FALLBACK and the fallback entry: a Leader entry with an empty sequence
 };
 
 // Status byte after the modifiers in the 0x16 reply (sval_flag2_modifier_state).
@@ -278,6 +279,12 @@ typedef struct __attribute__((packed)) {
     uint16_t options;     // bit 15 = enabled, bits 0-14 = reserved
 } sval_leader_entry_t;
 _Static_assert(sizeof(sval_leader_entry_t) == 14, "sval_leader_entry_t must be 14 bytes");
+
+// SV_LEAD_FALLBACK, Svalboard's custom keycode 32 (QK_USER_32, 0x7E60; QMK
+// names QK_USER_0..QK_USER_31 only). It starts Leader like QK_LEAD; when no
+// sequence matches, it types the board's fallback: the output of the first
+// enabled entry whose sequence is empty. Plain Leader never types it.
+#define SVAL_KC_LEAD_FALLBACK (QK_USER + 32)
 
 // Leader option bits
 enum sval_leader_options {
@@ -405,6 +412,8 @@ void sval_reload_combo(void);
 void sval_reload_key_override(void);
 void sval_reload_alt_repeat_key(void);
 void sval_reload_leader(void);
+// The fallback SV_LEAD_FALLBACK types, or KC_NO when the board has none.
+uint16_t sval_leader_fallback(void);
 void sval_reload_labels(void);
 
 // Keycode execution helpers

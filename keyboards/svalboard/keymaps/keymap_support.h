@@ -55,12 +55,13 @@ enum my_keycodes {
     SV_BOOST_3_TG,      // pos 28
     SV_BOOST_5_TG,      // pos 29
     SV_VELOCITY_SCROLL, // pos 30 — hold: pointer offset sets a scroll speed (velocity_scroll.h)
-    SV_VELOCITY_SCROLL_TOGGLE, // pos 31 — tap on, tap off; otherwise as SV_VELOCITY_SCROLL. The GUI cap is QK_USER_31 inclusive: this is the last slot
+    SV_VELOCITY_SCROLL_TOGGLE, // pos 31 — tap on, tap off; otherwise as SV_VELOCITY_SCROLL
+    SV_LEAD_FALLBACK,          // pos 32 (0x7E60) — Leader; no match types the board's fallback (sval_leader.c)
     // First keycode a custom keymap may define. SAFE_RANGE (QK_USER_0) is
-    // not safe here: QK_USER_0..QK_USER_31 are the Svalboard keycodes above.
+    // not safe here: QK_USER_0..QK_USER_32 are the Svalboard keycodes above.
     // Start custom keymap keycodes at SV_SAFE_RANGE, for example
     // `enum { MY_KEY = SV_SAFE_RANGE, MY_OTHER_KEY };`.
-    SV_SAFE_RANGE = QK_USER_31 + 1,
+    SV_SAFE_RANGE = SV_LEAD_FALLBACK + 1,
 };
 
 #define MH_AUTO_BUTTONS_LAYER (DYNAMIC_KEYMAP_LAYER_COUNT - 1)
@@ -100,7 +101,9 @@ SV_KC_AT(SV_BOOST_3_TG, 28);
 SV_KC_AT(SV_BOOST_5_TG, 29);
 SV_KC_AT(SV_VELOCITY_SCROLL, 30);
 SV_KC_AT(SV_VELOCITY_SCROLL_TOGGLE, 31);
-_Static_assert((int)SV_SAFE_RANGE > (int)SV_VELOCITY_SCROLL_TOGGLE, "SV_SAFE_RANGE must be past the last Svalboard keycode");
+// QMK names QK_USER_0..QK_USER_31 only. The module (sval.h SVAL_KC_LEAD_FALLBACK) matches this value.
+_Static_assert((int)SV_LEAD_FALLBACK == (int)QK_USER + 32, "SV_LEAD_FALLBACK must be QK_USER_32 (sval.json customKeycodes position 32)");
+_Static_assert((int)SV_SAFE_RANGE > (int)SV_LEAD_FALLBACK, "SV_SAFE_RANGE must be past the last Svalboard keycode");
 
 // Velocity Scroll is on (its key held, its toggle on, or the touchpad dev command).
 bool velocity_scroll_active(void);

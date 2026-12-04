@@ -243,7 +243,7 @@ class VelocityScrollTests(unittest.TestCase):
             names = [k['name'] for k in data['customKeycodes']]
             self.assertEqual(names.index('SV_VELOCITY_SCROLL'), 30, keymap)
             self.assertEqual(names.index('SV_VELOCITY_SCROLL_TOGGLE'), 31, keymap)
-            self.assertLessEqual(len(names), 32, keymap)  # QK_USER_31 is the last the GUI addresses
+            self.assertEqual(names.index('SV_LEAD_FALLBACK'), 32, keymap)  # QK_USER_32, sval.h SVAL_KC_LEAD_FALLBACK
 
     def test_pad_two_finger_scroll_takes_the_scroll_speed(self):
         # keymap_support.c: the pad's two-finger scroll gets the hand's Scroll speed (a percent), never its DPI.

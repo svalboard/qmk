@@ -767,7 +767,11 @@ uint8_t sval_get_feature_flags4_kb(void) {
 // GET_INFO byte 22 (the fifth feature byte): app rules (0x40, 0x41;
 // app_rules_kb.c) and the status report (0x3F).
 uint8_t sval_get_feature_flags5_kb(void) {
-    return sval_flag5_app_rules | sval_flag5_status_report;
+    return sval_flag5_app_rules | sval_flag5_status_report
+#ifdef SVAL_LEADER_ENABLE
+           | sval_flag5_leader_fallback
+#endif
+        ;
 }
 
 void sval_app_foreground_kb(uint8_t *data, uint8_t length) {
