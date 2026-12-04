@@ -51,7 +51,8 @@ class SvalLeader : public TestFixture {
     void set(size_t i, std::initializer_list<uint16_t> seq, uint16_t output, uint16_t options = EN) {
         sval_leader_entry_t e = {};
         size_t              n = 0;
-        for (uint16_t kc : seq) e.sequence[n++] = kc;
+        for (uint16_t kc : seq)
+            e.sequence[n++] = kc;
         e.output   = output;
         e.options  = options;
         entries[i] = e;
