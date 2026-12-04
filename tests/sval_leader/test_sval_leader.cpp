@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The module's Leader (sval_leader.c): SV_LEAD_FALLBACK starts Leader and,
-// when no sequence matches, types the board's one fallback (the entry with an
-// empty sequence). Plain Leader never types the fallback.
+// The module's Leader (sval_leader.c, Sval Leader): an enabled entry with an
+// empty sequence is Leader's fallback, typed when nothing matches.
 #include "keyboard_report_util.hpp"
 #include "test_common.hpp"
 // sval.h is C; C++ spells _Static_assert as static_assert.
@@ -42,7 +41,6 @@ extern "C" void housekeeping_task_user(void) {
 }
 
 static const uint16_t EN = sval_leader_enabled;
-static const uint16_t LF = SVAL_KC_LEAD_FALLBACK;
 
 class SvalLeader : public TestFixture {
    public:
@@ -53,73 +51,55 @@ class SvalLeader : public TestFixture {
     void set(size_t i, std::initializer_list<uint16_t> seq, uint16_t output, uint16_t options = EN) {
         sval_leader_entry_t e = {};
         size_t              n = 0;
-        for (uint16_t kc : seq)
-            e.sequence[n++] = kc;
+        for (uint16_t kc : seq) e.sequence[n++] = kc;
         e.output   = output;
         e.options  = options;
         entries[i] = e;
         sval_reload_leader();
     }
-    void fallback(uint16_t kc, size_t i = 7) {
-        set(i, {}, kc);
+    void fallback(uint16_t kc, uint16_t options = EN, size_t i = 7) {
+        set(i, {}, kc, options);
+    }
+    void expect_taps(TestDriver &driver, std::initializer_list<uint16_t> keys) {
+        InSequence order;
+        for (uint16_t kc : keys) {
+            EXPECT_REPORT(driver, (kc));
+            EXPECT_EMPTY_REPORT(driver);
+        }
     }
 };
 
-// The keycode is Svalboard's custom keycode 32.
-TEST_F(SvalLeader, KeycodeIsQkUser32) {
-    EXPECT_EQ(LF, 0x7E60);
-}
-
-// The fallback is the first enabled entry with an empty sequence.
-TEST_F(SvalLeader, FallbackIsFirstEnabledEmptyEntry) {
-    EXPECT_EQ(sval_leader_fallback(), KC_NO);
-    set(2, {}, KC_DOT, 0); // not enabled
-    EXPECT_EQ(sval_leader_fallback(), KC_NO);
-    set(5, {}, KC_COMM);
-    EXPECT_EQ(sval_leader_fallback(), KC_COMM);
-    set(3, {}, KC_SCLN);
-    EXPECT_EQ(sval_leader_fallback(), KC_SCLN);
-}
-
-// With no sequences at all, the fallback key types the fallback at once.
+// With no sequences at all, Leader types the fallback at once.
 TEST_F(SvalLeader, NoSequencesTypesFallbackAtOnce) {
     TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    set_keymap({lf});
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    set_keymap({lead});
     fallback(KC_COMM);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_COMM));
-        EXPECT_EMPTY_REPORT(driver);
-    }
-    lf.press();
+    expect_taps(driver, {KC_COMM});
+    lead.press();
     run_one_scan_loop();
     VERIFY_AND_CLEAR(driver);
     EXPECT_NO_REPORT(driver);
-    lf.release();
+    lead.release();
     run_one_scan_loop();
     idle_for(1100);
     VERIFY_AND_CLEAR(driver);
 }
 
-// A sequence still matches from the fallback key.
+// A sequence still matches when there is a fallback.
 TEST_F(SvalLeader, SequenceMatches) {
     TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    auto       a  = KeymapKey(0, 1, 0, KC_A);
-    auto       b  = KeymapKey(0, 2, 0, KC_B);
-    set_keymap({lf, a, b});
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       a    = KeymapKey(0, 1, 0, KC_A);
+    auto       b    = KeymapKey(0, 2, 0, KC_B);
+    set_keymap({lead, a, b});
     set(0, {KC_A, KC_B}, KC_X);
     fallback(KC_COMM);
     EXPECT_NO_REPORT(driver);
-    tap_key(lf);
+    tap_key(lead);
     tap_key(a);
     VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_X));
-        EXPECT_EMPTY_REPORT(driver);
-    }
+    expect_taps(driver, {KC_X});
     tap_key(b);
     VERIFY_AND_CLEAR(driver);
 }
@@ -127,21 +107,15 @@ TEST_F(SvalLeader, SequenceMatches) {
 // A key that starts no sequence: the fallback, then that key.
 TEST_F(SvalLeader, NoMatchTypesFallbackThenKey) {
     TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    auto       z  = KeymapKey(0, 3, 0, KC_Z);
-    set_keymap({lf, z});
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       z    = KeymapKey(0, 3, 0, KC_Z);
+    set_keymap({lead, z});
     set(0, {KC_A, KC_B}, KC_X);
     fallback(KC_COMM);
     EXPECT_NO_REPORT(driver);
-    tap_key(lf);
+    tap_key(lead);
     VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_COMM));
-        EXPECT_EMPTY_REPORT(driver);
-        EXPECT_REPORT(driver, (KC_Z));
-        EXPECT_EMPTY_REPORT(driver);
-    }
+    expect_taps(driver, {KC_COMM, KC_Z});
     tap_key(z);
     VERIFY_AND_CLEAR(driver);
 }
@@ -149,145 +123,103 @@ TEST_F(SvalLeader, NoMatchTypesFallbackThenKey) {
 // A prefix that times out: the fallback, then the keys typed after Leader.
 TEST_F(SvalLeader, TimeoutTypesFallbackThenKeys) {
     TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    auto       a  = KeymapKey(0, 1, 0, KC_A);
-    set_keymap({lf, a});
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       a    = KeymapKey(0, 1, 0, KC_A);
+    set_keymap({lead, a});
     set(0, {KC_A, KC_B}, KC_X);
     fallback(KC_COMM);
     EXPECT_NO_REPORT(driver);
-    tap_key(lf);
+    tap_key(lead);
     tap_key(a);
     idle_for(900);
     VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_COMM));
-        EXPECT_EMPTY_REPORT(driver);
-        EXPECT_REPORT(driver, (KC_A));
-        EXPECT_EMPTY_REPORT(driver);
-    }
+    expect_taps(driver, {KC_COMM, KC_A});
     idle_for(200);
     VERIFY_AND_CLEAR(driver);
 }
 
-// Two taps type the fallback twice: the second ends the first and starts anew.
-TEST_F(SvalLeader, TwoTapsTypeFallbackTwice) {
+// A sequence of Leader alone matches Leader tapped twice.
+TEST_F(SvalLeader, DoubleTapMatchesLeaderSequence) {
     TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    set_keymap({lf});
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    set_keymap({lead});
+    set(0, {QK_LEAD}, KC_Y);
+    set(1, {KC_A, KC_B}, KC_X);
+    fallback(KC_COMM);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_Y});
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    EXPECT_NO_REPORT(driver);
+    idle_for(1100);
+    VERIFY_AND_CLEAR(driver);
+}
+
+// With no {Leader} sequence, a second tap ends the first with the fallback.
+TEST_F(SvalLeader, DoubleTapWithoutLeaderSequenceTypesFallback) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    set_keymap({lead});
     set(0, {KC_A, KC_B}, KC_X);
     fallback(KC_COMM);
     EXPECT_NO_REPORT(driver);
-    tap_key(lf);
+    tap_key(lead);
     VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_COMM));
-        EXPECT_EMPTY_REPORT(driver);
-    }
-    tap_key(lf);
-    VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_COMM));
-        EXPECT_EMPTY_REPORT(driver);
-    }
-    idle_for(1100);
+    expect_taps(driver, {KC_COMM});
+    tap_key(lead);
     VERIFY_AND_CLEAR(driver);
 }
 
-// A sequence that starts with Leader matches from the fallback key too.
-TEST_F(SvalLeader, LeaderLeaderSequence) {
-    TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    set_keymap({lf});
-    set(0, {QK_LEAD}, KC_Y);
-    fallback(KC_COMM);
-    EXPECT_NO_REPORT(driver);
-    tap_key(lf);
-    VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_Y));
-        EXPECT_EMPTY_REPORT(driver);
-    }
-    tap_key(lf);
-    VERIFY_AND_CLEAR(driver);
-    EXPECT_NO_REPORT(driver);
-    idle_for(1100);
-    VERIFY_AND_CLEAR(driver);
-}
-
-// Plain Leader never types the fallback: not with no sequences, not on a
-// timeout, not on a key that starts no sequence.
-TEST_F(SvalLeader, PlainLeaderNeverFallsBack) {
+// No fallback: nothing is typed when nothing matches.
+TEST_F(SvalLeader, NoFallbackTypesNothing) {
     TestDriver driver;
     auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
     auto       a    = KeymapKey(0, 1, 0, KC_A);
     auto       z    = KeymapKey(0, 3, 0, KC_Z);
     set_keymap({lead, a, z});
-    fallback(KC_COMM);
-    EXPECT_NO_REPORT(driver);
-    tap_key(lead);
-    idle_for(1100);
-    VERIFY_AND_CLEAR(driver);
-
     set(0, {KC_A, KC_B}, KC_X);
     EXPECT_NO_REPORT(driver);
     tap_key(lead);
-    tap_key(a);
-    VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_A));
-        EXPECT_EMPTY_REPORT(driver);
-    }
     idle_for(1100);
     VERIFY_AND_CLEAR(driver);
-
     EXPECT_NO_REPORT(driver);
     tap_key(lead);
     VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_Z));
-        EXPECT_EMPTY_REPORT(driver);
-    }
+    expect_taps(driver, {KC_Z});
     tap_key(z);
     VERIFY_AND_CLEAR(driver);
 }
 
-// With no fallback set, the fallback key is plain Leader.
-TEST_F(SvalLeader, UnsetFallbackIsPlainLeader) {
+// A half-made entry (an output, no sequence, not enabled) is not a fallback
+// and never fires.
+TEST_F(SvalLeader, DisabledEmptyEntryNeverFires) {
     TestDriver driver;
-    auto       lf = KeymapKey(0, 0, 0, LF);
-    auto       z  = KeymapKey(0, 3, 0, KC_Z);
-    set_keymap({lf, z});
-    set(0, {KC_A, KC_B}, KC_X);
-    set(1, {}, KC_COMM, 0); // a disabled empty entry is not a fallback
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       z    = KeymapKey(0, 3, 0, KC_Z);
+    set_keymap({lead, z});
+    fallback(KC_COMM, 0);
     EXPECT_NO_REPORT(driver);
-    tap_key(lf);
+    tap_key(lead);
     idle_for(1100);
     VERIFY_AND_CLEAR(driver);
+    set(0, {KC_A, KC_B}, KC_X);
     EXPECT_NO_REPORT(driver);
-    tap_key(lf);
+    tap_key(lead);
     VERIFY_AND_CLEAR(driver);
-    {
-        InSequence order;
-        EXPECT_REPORT(driver, (KC_Z));
-        EXPECT_EMPTY_REPORT(driver);
-    }
+    expect_taps(driver, {KC_Z});
     tap_key(z);
     VERIFY_AND_CLEAR(driver);
 }
 
-// Shift held on the fallback key types the shifted fallback, as the plain
-// key would (Shift and comma give "<").
+// Shift held on Leader types the shifted fallback, as the plain key would
+// (Shift and comma give "<").
 TEST_F(SvalLeader, ShiftedFallback) {
     TestDriver driver;
-    auto       lf    = KeymapKey(0, 0, 0, LF);
+    auto       lead  = KeymapKey(0, 0, 0, QK_LEAD);
     auto       shift = KeymapKey(0, 4, 0, KC_LSFT);
-    set_keymap({lf, shift});
+    set_keymap({lead, shift});
     set(0, {KC_A, KC_B}, KC_X);
     fallback(KC_COMM);
     EXPECT_REPORT(driver, (KC_LSFT));
@@ -299,7 +231,7 @@ TEST_F(SvalLeader, ShiftedFallback) {
         EXPECT_REPORT(driver, (KC_LSFT, KC_COMM));
         EXPECT_REPORT(driver, (KC_LSFT));
     }
-    tap_key(lf);
+    tap_key(lead);
     VERIFY_AND_CLEAR(driver);
     EXPECT_EMPTY_REPORT(driver);
     shift.release();

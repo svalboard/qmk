@@ -173,11 +173,6 @@
             "name": "SV_VELOCITY_SCROLL_TOGGLE",
             "title": "Tap, then move the pointer: the farther from where it started, the faster it scrolls. Tap again to stop.",
             "shortName": "Vel\nScroll TG"
-        },
-        {
-            "name": "SV_LEAD_FALLBACK",
-            "title": "Leader. If no sequence matches, types the fallback character.",
-            "shortName": "Lead\nFallback"
         }
     ],
     "menus": [

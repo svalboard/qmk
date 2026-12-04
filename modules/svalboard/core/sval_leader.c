@@ -32,31 +32,13 @@ uint16_t sval_leader_timeout = SVAL_DEFAULT_LEADER_TIMEOUT;
 // RAM cache of leader entries for fast matching
 static sval_leader_entry_t leader_entries[SVAL_LEADER_ENTRIES];
 
-// The board's one fallback character: the output of the first enabled entry
-// with an empty sequence ("Leader + nothing"), or KC_NO when there is none.
-// Only a Leader started by SV_LEAD_FALLBACK types it; plain Leader never does.
-static uint16_t leader_fallback = KC_NO;
-
-static bool is_fallback_entry(const sval_leader_entry_t *entry) {
-    return entry->sequence[0] == 0;
-}
-
 void sval_reload_leader(void) {
     // Update timeout from settings
     sval_leader_timeout = sval_get_leader_timeout();
 
-    leader_fallback = KC_NO;
     for (uint16_t i = 0; i < SVAL_LEADER_ENTRIES; i++) {
         sval_get_leader(i, &leader_entries[i]);
-        const sval_leader_entry_t *entry = &leader_entries[i];
-        if (leader_fallback == KC_NO && (entry->options & sval_leader_enabled) && is_fallback_entry(entry)) {
-            leader_fallback = entry->output;
-        }
     }
-}
-
-uint16_t sval_leader_fallback(void) {
-    return leader_fallback;
 }
 
 static void sval_leader_reset_timer(void) {
@@ -177,8 +159,8 @@ static bool find_sequence(uint16_t keycode, keyrecord_t *record) {
     for (uint16_t i = 0; i < SVAL_LEADER_ENTRIES; ++i) {
         const sval_leader_entry_t *entry = &leader_entries[i];
 
-        // Skip disabled entries, and the fallback entry (see sval_reload_leader).
-        if (!(entry->options & sval_leader_enabled) || is_fallback_entry(entry)) {
+        // Skip disabled entries
+        if (!(entry->options & sval_leader_enabled)) {
             continue;
         }
 
@@ -234,7 +216,7 @@ static bool find_sequence(uint16_t keycode, keyrecord_t *record) {
     return false;
 }
 
-static bool sval_leader_start_internal(keyrecord_t *record, bool fallback) {
+static bool sval_leader_start_internal(keyrecord_t *record) {
     if (leader.state != STATE_ACTIVE) {
         sval_leader_cancel();
         leader.state          = STATE_ACTIVE;
@@ -244,12 +226,6 @@ static bool sval_leader_start_internal(keyrecord_t *record, bool fallback) {
         leader.record.keycode = KC_NO;
         leader.match_keycode  = KC_NO;
         memset(leader.seq, 0, LEADER_MAX_LENGTH * sizeof(uint16_t));
-        if (fallback && leader_fallback != KC_NO) {
-            // Leader + nothing = the fallback. It stands as the match until a
-            // sequence matches, so no match, a timeout or a key that ends the
-            // sequence types it, followed by the keys pressed after Leader.
-            sval_leader_set_match(leader_fallback);
-        }
         dprintf("sval_leader: Started.\n");
     } else {
         append_to_buffer(QK_LEAD, record);
@@ -263,24 +239,12 @@ bool process_record_sval_leader(uint16_t keycode, keyrecord_t *record) {
     if (is_ignored_key(keycode, record)) {
         return true;
     } else if (!record->event.pressed) {
-        return keycode != QK_LEAD && keycode != SVAL_KC_LEAD_FALLBACK;
+        return keycode != QK_LEAD;
     } else if (leader.state != STATE_ACTIVE) {
-        if (keycode == QK_LEAD || keycode == SVAL_KC_LEAD_FALLBACK) {
-            return sval_leader_start_internal(record, keycode == SVAL_KC_LEAD_FALLBACK);
+        if (keycode == QK_LEAD) {
+            return sval_leader_start_internal(record);
         }
         return true;
-    }
-
-    if (keycode == SVAL_KC_LEAD_FALLBACK) {
-        // Inside a sequence it is Leader. When it ends the sequence with no
-        // match (typing the fallback), it starts a new Leader, so two taps
-        // type the fallback twice.
-        if (!append_to_buffer(QK_LEAD, record) || find_sequence(QK_LEAD, record)) {
-            if (leader.state != STATE_ACTIVE) {
-                sval_leader_start_internal(record, true);
-            }
-        }
-        return false;
     }
 
     keycode = get_tap_keycode(keycode);

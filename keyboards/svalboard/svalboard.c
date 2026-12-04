@@ -765,11 +765,11 @@ uint8_t sval_get_feature_flags4_kb(void) {
 }
 
 // GET_INFO byte 22 (the fifth feature byte): app rules (0x40, 0x41;
-// app_rules_kb.c) and the status report (0x3F).
+// app_rules_kb.c), the status report (0x3F) and Sval Leader (sval_leader.c).
 uint8_t sval_get_feature_flags5_kb(void) {
     return sval_flag5_app_rules | sval_flag5_status_report
 #ifdef SVAL_LEADER_ENABLE
-           | sval_flag5_leader_fallback
+           | sval_flag5_sval_leader
 #endif
         ;
 }
