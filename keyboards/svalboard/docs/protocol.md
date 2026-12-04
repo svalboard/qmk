@@ -601,6 +601,17 @@ How long the auto mouse layer stays on after the pointer stops, in milliseconds.
 - `id_automouse_timeout` (VIA value `5`), kept for older hosts: the old choice, `0`-`5` = 200, 300, 400, 500, 800 ms, no timeout. A write sets value 49 to that time (or turns value 50 on for `5`); a read returns the nearest old choice. The `SV_MH_CHANGE_TIMEOUTS` key steps through the old choices, as before.
 - Storage: the time is kept in 10 ms units in the byte that held the turbo index, and the old choice byte keeps the nearest old choice, so firmware from before this on the same settings still finds a valid one. Values 100-2000 fit in that byte (10-200); a turbo index left there (0-6) is cleared at the first boot.
 
+## Sval Leader
+
+Leader (`QK_LEAD`) runs Sval Leader: a sequence that is not the start of a longer one fires at once, and a sequence that is a prefix of a longer one fires after the timeout (1000 ms by default) or when the next key rules the longer one out. Sequences are the Leader entries (`LEADER_GET` `0x14`, `LEADER_SET` `0x15`).
+
+- Discovery: GET_INFO byte 22 (the fifth feature byte), bit 2 (`sval_flag5_sval_leader`, `0x04`), on builds with Leader. Older firmware leaves it zero; a host must not write a fallback entry then.
+- The fallback: an enabled Leader entry whose sequence is empty (all five sequence words `0`). Its output is typed when nothing matches: a key no sequence continues, or the timeout after a prefix. The keys pressed after Leader follow it. With no sequences at all, Leader types it at once. A disabled entry with an empty sequence does nothing, so a host can keep a half-made entry off. Keep at most one enabled empty entry: with more, the last one counts.
+- With no fallback, nothing is typed when nothing matches. There is no fallback by default: a storage reset (a new layout stamp, a settings reset, a blank wipe) zeroes every Leader entry, so every entry is off, and no keymap or default sets one.
+- Older firmware skipped an enabled entry with an empty sequence. Layouts saved from it can hold such an entry (an output with no sequence, turned on as soon as it had an output); a host that loads one onto this firmware should leave it off rather than make it the fallback. Keybard does: it writes `"leader_fallback": true` in a `.svil` saved from this firmware, and turns such entries off when a file lacks it. An entry already stored on a board updated in place from older firmware is kept as it is; a host can show it as the fallback so it can be cleared.
+- A sequence of Leader alone (`{QK_LEAD}`) matches Leader tapped twice.
+- Outputs, the fallback and the keys after it are typed the way macros are (`sval_keycode_tap()`), so Caps Word, Auto Shift and Repeat Key see them. A combo whose output is Leader starts Leader.
+
 ## App rules
 
 Layer changes while a given app is in front on the computer. The rules live on the board; a host app (Keybard Host) tells the board which app is in front. Nothing a rule does is saved, and the user's own layer state is never written.

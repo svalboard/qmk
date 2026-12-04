@@ -159,6 +159,7 @@ enum sval_feature_flags4 {
 enum sval_feature_flags5 {
     sval_flag5_app_rules     = (1 << 0), // 0x40 and 0x41: app rules (keyboards/svalboard/docs/protocol.md)
     sval_flag5_status_report = (1 << 1), // 0x3F: the status report SV_OUTPUT_STATUS types, as data
+    sval_flag5_sval_leader   = (1 << 2), // Sval Leader: an enabled Leader entry with an empty sequence is Leader's fallback
 };
 
 // Status byte after the modifiers in the 0x16 reply (sval_flag2_modifier_state).
@@ -482,6 +483,11 @@ void keyboard_post_init_core_kb(void);
 
 // Tap dance process_record hook
 bool process_record_sval_tap_dance(uint16_t keycode, keyrecord_t *record);
+
+// Leader key process_record hook
+bool process_record_sval_leader(uint16_t keycode, keyrecord_t *record);
+// Leader key housekeeping_task hook
+void housekeeping_task_sval_leader(void);
 
 // Fragment detection and selection functions
 // These are weak - keyboard can override for hardware-specific detection
