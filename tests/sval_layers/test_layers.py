@@ -200,7 +200,7 @@ class LayerReportingTests(unittest.TestCase):
             source = path / 'layers.c'
             source.write_text(harness())
             # 64-byte reports (Svalboard), and 32 (the QMK default) as before
-            features = ['-DCAPS_WORD_ENABLE', '-DLAYER_LOCK_ENABLE', '-DONESHOT_ENABLE', '-DLEADER_ENABLE']
+            features = ['-DCAPS_WORD_ENABLE', '-DLAYER_LOCK_ENABLE', '-DONESHOT_ENABLE', '-DSVAL_LEADER_ENABLE']
             for flags in ([], features, ['-DREPORT=32'], ['-DREPORT=32', *features]):
                 with self.subTest(flags=flags):
                     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-I', str(CORE), *flags, str(source), '-o', str(path / 'layers')], check=True)

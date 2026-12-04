@@ -342,12 +342,12 @@ int main(void) {
     assert(eeprom_writes == 1);
     assert(STORED.combo_term == 50 && STORED.tapping_term == 200 && STORED.auto_shift_timeout == 175 && STORED.mousekey_interval == 20);
     assert(STORED.osk_timeout == 0 && STORED.flow_tap_term == 0 && STORED.tap_code_delay == 0 && STORED.tapping_toggle == 0 && STORED.quick_tap_term == 0);
-    assert(STORED.leader_timeout == 1000);
+    assert(STORED.leader_timeout == 2000);
     assert(autoshift_timeout == 175 && mk_interval == 20);
 
     /* Writes: a 0 from an older Keybard is stored as the default; other values as sent. */
     set16(28, 0);
-    assert(get16(28) == 300 && sval_leader_timeout == 300);
+    assert(get16(28) == 1000 && sval_leader_timeout == 1000);
     set16(28, 750);
     assert(get16(28) == 750 && sval_leader_timeout == 750 && STORED.leader_timeout == 750);
     set16(2, 0);
