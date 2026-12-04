@@ -75,15 +75,44 @@ static inline void ps2_mouse_enable_scrolling(void) {
 
 /* ============================= DRIVER IMPLEMENTATION ============================ */
 
+// Set when the device sent its self-test result (0xAA 0x00) in the middle of the
+// stream: it reset itself, so its settings and data reporting are back at their
+// defaults (ps2_mouse_take_reset()).
+static bool ps2_mouse_reset_seen = false;
+
+// After Reset (0xFF) the device ACKs at once, runs its self-test, then sends
+// 0xAA (passed; 0xFC failed) and its device ID. A TrackPoint takes ~340 ms for
+// that and ACKs commands meanwhile, so nothing is sent until the 0xAA arrives.
+// Before, two 100 ms reads gave up, the start went on, and the late 0xAA 0x00
+// reached the stream reader as a packet's first two bytes (right button,
+// y -256: a click and a jump at every boot). Gives up after
+// PS2_MOUSE_SELF_TEST_MS. A read that times out can report a parity error rather
+// than no data, so any error counts as nothing read.
+static bool ps2_mouse_wait_self_test(void) {
+    uint32_t start = timer_read32();
+    while (timer_elapsed32(start) < PS2_MOUSE_SELF_TEST_MS) {
+        ps2_error   = PS2_ERR_NONE;
+        uint8_t rcv = ps2_host_recv_response(); // waits up to 100 ms
+        if (ps2_error == PS2_ERR_NONE && (rcv == PS2_MOUSE_SELF_TEST_PASSED || rcv == PS2_MOUSE_SELF_TEST_FAILED)) {
+            PS2_MOUSE_RECEIVE("ps2_mouse_init: read DevID");
+            ps2_error = PS2_ERR_NONE;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool ps2_mouse_init_core(void) {
     ps2_host_init();
 
     wait_ms(PS2_MOUSE_INIT_DELAY);
 
-    PS2_MOUSE_SEND(PS2_MOUSE_CMD_RESET, "ps2_mouse_init: sending reset");
-
-    PS2_MOUSE_RECEIVE("ps2_mouse_init: read BAT");
-    PS2_MOUSE_RECEIVE("ps2_mouse_init: read DevID");
+    ps2_error = PS2_ERR_NONE;
+    if (ps2_host_send(PS2_MOUSE_CMD_RESET) == PS2_ACK && ps2_error == PS2_ERR_NONE) {
+        __attribute__((unused)) bool done = ps2_mouse_wait_self_test();
+        PS2_MOUSE_DEBUG("ps2_mouse_init: self-test %s\n", done ? "done" : "timed out");
+    }
+    ps2_mouse_reset_seen = false;
 
 #ifdef PS2_MOUSE_USE_REMOTE_MODE
     ps2_mouse_set_remote_mode();
@@ -141,6 +170,56 @@ static inline void ps2_mouse_convert_report_to_hid(ps2_mouse_report_t *ps2_repor
     if (middle_button) mouse_report->buttons |= MOUSE_BTN3;
 }
 
+#ifndef PS2_MOUSE_USE_REMOTE_MODE
+// Drops what is queued once the rest of a packet on the wire has landed (a byte
+// takes ~1.1 ms, and a streaming device leaves ~10 ms between packets), so the
+// next byte read starts a packet.
+static void ps2_mouse_drop_queued(void) {
+    wait_ms(3);
+    while (pbuf_has_data()) {
+        ps2_host_recv();
+    }
+}
+
+// Reads one stream packet and checks it before it becomes a report. False drops
+// it, and what's queued, so the next packet starts clean: a byte that didn't
+// arrive or arrived damaged, a first byte without its always-one bit, or with
+// overflow bits (counts the device couldn't send, or, far likelier, a byte read
+// out of step: an ACK, 0xFA, has them). 0xAA 0x00 with nothing after it is the
+// device's self-test result: it reset itself, and the driver above sends its
+// setup again (ps2_mouse_take_reset()). A real first movement is a valid
+// packet and passes.
+static bool ps2_mouse_read_stream_packet(ps2_mouse_report_t *p) {
+    ps2_error = PS2_ERR_NONE;
+    p->head.w = ps2_host_recv_response();
+    p->x      = ps2_host_recv_response();
+    if (ps2_error == PS2_ERR_NONE && p->head.w == PS2_MOUSE_SELF_TEST_PASSED && p->x == 0x00) {
+        wait_ms(3); // a packet's third byte would be here by now
+        if (!pbuf_has_data()) {
+            ps2_mouse_reset_seen = true;
+            PS2_MOUSE_DEBUG("ps2 mouse: self-test result in the stream: the device reset\n");
+            return false;
+        }
+    }
+    p->y = ps2_host_recv_response();
+#    ifdef PS2_MOUSE_ENABLE_SCROLLING
+    p->z = ps2_host_recv_response();
+#    endif
+    if (ps2_error != PS2_ERR_NONE || !p->head.b.always_one || p->head.b.x_overflow || p->head.b.y_overflow) {
+        PS2_MOUSE_DEBUG("ps2 mouse: bad packet %X %X %X (error %X): resync\n", p->head.w, p->x, p->y, ps2_error);
+        ps2_mouse_drop_queued();
+        return false;
+    }
+    return true;
+}
+#endif
+
+bool ps2_mouse_take_reset(void) {
+    bool seen            = ps2_mouse_reset_seen;
+    ps2_mouse_reset_seen = false;
+    return seen;
+}
+
 static report_mouse_t ps2_mouse_get_report_core(report_mouse_t mouse_report) {
     report_mouse_t     new_report = {};
     ps2_mouse_report_t ps2_report = {};
@@ -158,13 +237,8 @@ static report_mouse_t ps2_mouse_get_report_core(report_mouse_t mouse_report) {
     }
 #else
     // Streaming mode
-    if (pbuf_has_data()) {
-        ps2_report.head.w = ps2_host_recv_response();
-        ps2_report.x      = ps2_host_recv_response();
-        ps2_report.y      = ps2_host_recv_response();
-#    ifdef PS2_MOUSE_ENABLE_SCROLLING
-        ps2_report.z = ps2_host_recv_response();
-#    endif
+    if (pbuf_has_data() && !ps2_mouse_read_stream_packet(&ps2_report)) {
+        return new_report; // nothing usable: no buttons, no motion
     }
 #endif
 

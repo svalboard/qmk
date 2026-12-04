@@ -24,11 +24,15 @@
 #include "sval.h"
 #include "pointing_motion.h" // after sval.h: needs the generated fragment ids
 #include "identity.h"
+#include "automouse_threshold.h"
 #ifdef SVAL_SCROLL_TEST
 #    include "scroll_test.h"
 #endif
 #include "build_reset.h"
+#include "app_rules_kb.h"
 #include "link_light.h"
+#include "status_report.h"
+#include "usb_wake.h"
 #include "nvm_via.h"
 #ifdef SVAL_EITHER_HAND
 #    include "side.h"
@@ -45,6 +49,7 @@
 #ifdef SVAL_UPDATER
 #    include "updater/updater.h"
 #    include "updater/update_split.h"
+#    include "session_watchdog.h"
 #    include "split_pause.h"
 #    include "split_common/transport.h"
 _Static_assert(sizeof(((presence_rsp_t *)0)->update) == UPDATE_PRESENCE_BYTES, "presence reply: update_presence_t");
@@ -339,7 +344,7 @@ static void pointer_unpack(const uint8_t r[SVAL_SET_POINTER_CAP]) {
     global_saved_values.mh_timer_index      = r[3];
     global_saved_values.automouse_10ms      = r[4];
     global_saved_values.automouse_threshold = get16(r + 5);
-    global_saved_values.automouse_decay     = r[7];
+    global_saved_values.automouse_decay     = sval_automouse_decay_setting(r[7]);
 }
 static void scan_pack(uint8_t r[SVAL_SET_SCAN_CAP]) {
     put16(r + 0, global_saved_values.scan_prewait_us);
@@ -484,7 +489,7 @@ void svalboard_saved_values_defaults(void) {
     global_saved_values.left_automouse      = true;
     global_saved_values.right_automouse     = true;
     global_saved_values.automouse_threshold = 15;
-    global_saved_values.automouse_decay     = 7; // 70ms
+    global_saved_values.automouse_decay     = SVAL_AUTOMOUSE_DECAY_DEFAULT; // 70ms
     // Revision B settles more slowly; start it on conservative timing.
     // Revision A starts on the first preset, 90 / 90 us, as it always has.
     global_saved_values.scan_prewait_us     = sval_hw_rev_is_flipfet() ? SVAL_FLIPFET_DEFAULT_PREWAIT_US : sval_turbo_us[0];
@@ -536,6 +541,9 @@ void sval_storage_reset_clear_kb(void) {
 // Runs after the EEPROM driver is up and before anything validates or resets
 // stored settings.
 void keyboard_pre_init_kb(void) {
+#ifdef SVAL_UPDATER
+    session_watchdog_off(); // no hardware watchdog outside an update session
+#endif
     identity_init();
     sval_thumb_hand_probe(); // before ws2812/rgblight and split init use GP19
 #ifdef SVAL_EITHER_HAND
@@ -574,53 +582,73 @@ void read_eeprom_kb(void) {
         }
         pad_gestures_load();
     }
+    sval_app_rules_load(); // after a fresh area is formatted: no rules
     sval_active_layer = 0;
-}
-
-static const char YES[] = "yes";
-static const char NO[]  = "no";
-
-const char *yes_or_no(int flag) {
-    if (flag) {
-        return YES;
-    } else {
-        return NO;
-    }
 }
 
 extern bool is_mac;
 
-// Boost state lives in keymaps/keymap_support.c; surfaced here for output_keyboard_info.
+// Boost state lives in keymaps/keymap_support.c; surfaced here for the status report.
 #include "axis_scale.h"
 extern uint8_t      boost_hold_2, boost_hold_3, boost_hold_5;
 extern bool         boost_toggle_2, boost_toggle_3, boost_toggle_5;
 extern axis_scale_t boost_x;
 
-void output_keyboard_info(void) {
-    char output_buffer[256];
+// The status report (status_report.h): what SV_OUTPUT_STATUS types and
+// STATUS_REPORT (Sval 0x3F) returns, gathered in one place.
+static const char status_build[] = QMK_KEYBOARD ":" QMK_KEYMAP " @ " QMK_VERSION;
 
-    sprintf(output_buffer, "%s:%s @ %s\n", QMK_KEYBOARD, QMK_KEYMAP, QMK_VERSION);
-    send_string(output_buffer);
-    if (sval_storage_was_reset()) send_string("Settings were reset: storage could not be read. Reload your layout file.\n");
-    if (sval_storage_write_failed()) send_string("Settings can't be saved right now: changes will be lost on restart. Unplug and reconnect, then check again.\n");
-    sprintf(output_buffer, "Left Ptr: Scroll %s, cpi: %d, Right Ptr: Scroll %s, cpi: %d\n", yes_or_no(global_saved_values.left_scroll), dpi_choices[global_saved_values.left_dpi_index], yes_or_no(global_saved_values.right_scroll), dpi_choices[global_saved_values.right_dpi_index]);
-    send_string(output_buffer);
-    sprintf(output_buffer, "Axis Scroll Lock: %s (is Mac: %d), Natural Scroll: %s, Mouse Layer: %s (left: %s, right: %s), Mouse Layer Timeout: %ld ms (-1 = none)\n", yes_or_no(global_saved_values.axis_scroll_lock), is_mac, yes_or_no(global_saved_values.natural_scroll), yes_or_no(global_saved_values.auto_mouse), yes_or_no(global_saved_values.left_automouse), yes_or_no(global_saved_values.right_automouse), (long)sval_automouse_timeout(global_saved_values.mh_timer_index, global_saved_values.automouse_10ms));
-    send_string(output_buffer);
-    sprintf(output_buffer, "BOOST: hold[2,3,5]=%d,%d,%d  tg[2,3,5]=%d,%d,%d  mult=%d\n", boost_hold_2, boost_hold_3, boost_hold_5, boost_toggle_2, boost_toggle_3, boost_toggle_5, boost_x.mult);
-    send_string(output_buffer);
-    uint16_t pre, post;
-    sval_scan_timing(&pre, &post);
-    sprintf(output_buffer, "HW rev: %s, Scan timing: pre %d us, post %d us, Optical debounce: %s\n", sval_hw_rev_is_flipfet() ? "B (flipfet)" : "A", pre, post, sval_optical_debounce_on() ? "on" : "off");
-    send_string(output_buffer);
-    uint32_t frame_us;
-    uint16_t led_us;
-    uint8_t  stage;
-    sval_scan_stats(&frame_us, &led_us, &stage);
-    sprintf(output_buffer, "Scan period: %d us; light idle %d ms after %d ms; deep idle %d ms after %d s; measured frame %lu us, LED on %d us, stage %d\n", global_saved_values.scan_period_us, global_saved_values.scan_idle_period_ms, global_saved_values.scan_idle_after_ms, global_saved_values.scan_deep_period_ms, global_saved_values.scan_deep_after_s, (unsigned long)frame_us, led_us, stage);
-    send_string(output_buffer);
-    sprintf(output_buffer, "Idle power: pointer rest %s, RGB dim %s, CPU sleep %s, low clock in deep idle %s (%d MHz), long naps %s; clock now %d MHz\n", (global_saved_values.idle_flags & SVAL_IDLE_POINTER_REST) ? "on" : "off", (global_saved_values.idle_flags & SVAL_IDLE_RGB_DIM) ? "on" : "off", (global_saved_values.idle_flags & SVAL_IDLE_CPU_SLEEP) ? "on" : "off", (global_saved_values.idle_flags & SVAL_IDLE_LOW_CLOCK) ? "on" : "off", sval_deep_clock_mhz(), (global_saved_values.idle_flags & SVAL_IDLE_LONG_NAP) ? "on" : "off", sval_clock_mhz());
-    send_string(output_buffer);
+static void sval_status_collect(sval_status_t *st) {
+    memset(st, 0, sizeof *st);
+    const saved_values_t *v = &global_saved_values;
+    st->flags_a = (v->left_scroll ? SVAL_STATUS_A_LEFT_SCROLL : 0) | (v->right_scroll ? SVAL_STATUS_A_RIGHT_SCROLL : 0) | (v->axis_scroll_lock ? SVAL_STATUS_A_AXIS_LOCK : 0) | (v->natural_scroll ? SVAL_STATUS_A_NATURAL_SCROLL : 0) | (v->auto_mouse ? SVAL_STATUS_A_AUTO_MOUSE : 0) | (v->left_automouse ? SVAL_STATUS_A_LEFT_AUTO_MOUSE : 0) | (v->right_automouse ? SVAL_STATUS_A_RIGHT_AUTO_MOUSE : 0) | (is_mac ? SVAL_STATUS_A_MAC : 0);
+    st->flags_b = (sval_hw_rev_is_flipfet() ? SVAL_STATUS_B_HW_REV_B : 0) | (sval_optical_debounce_on() ? SVAL_STATUS_B_OPTICAL_DEBOUNCE : 0) | (sval_storage_was_reset() ? SVAL_STATUS_B_STORAGE_RESET : 0) | (sval_storage_write_failed() ? SVAL_STATUS_B_WRITE_FAILED : 0);
+#ifdef OS_DETECTION_ENABLE
+    st->host_os = (uint8_t)detected_host_os();
+#endif
+    st->left_cpi      = dpi_choices[v->left_dpi_index];
+    st->right_cpi     = dpi_choices[v->right_dpi_index];
+    st->am_timeout_ms = sval_automouse_timeout(v->mh_timer_index, v->automouse_10ms);
+    st->boost_hold[0] = boost_hold_2;
+    st->boost_hold[1] = boost_hold_3;
+    st->boost_hold[2] = boost_hold_5;
+    st->boost_toggle  = (boost_toggle_2 ? 1 : 0) | (boost_toggle_3 ? 2 : 0) | (boost_toggle_5 ? 4 : 0);
+    st->boost_mult    = boost_x.mult;
+    sval_scan_timing(&st->prewait_us, &st->postwait_us);
+    st->period_us      = v->scan_period_us;
+    st->idle_period_ms = v->scan_idle_period_ms;
+    st->idle_after_ms  = v->scan_idle_after_ms;
+    st->deep_period_ms = v->scan_deep_period_ms;
+    st->deep_after_s   = v->scan_deep_after_s;
+    sval_scan_stats(&st->frame_us, &st->led_us, &st->stage);
+    st->idle_flags = v->idle_flags;
+    st->deep_mhz   = sval_deep_clock_mhz();
+    st->clock_mhz  = sval_clock_mhz();
+}
+
+// SV_OUTPUT_STATUS: types the report, one line at a time (status_report.h).
+void output_keyboard_info(void) {
+    sval_status_t st;
+    sval_status_collect(&st);
+    char line[192];
+    for (uint8_t i = 0; sval_status_text_line(&st, status_build, i, line, sizeof line); i++) {
+        if (line[0]) send_string(line);
+    }
+}
+
+// STATUS_REPORT (Sval 0x3F): data is [page] [arg] in; the page out
+// (status_report.h, docs/protocol.md "Device Status"). Unknown page: format 0.
+void sval_status_report_kb(uint8_t *data, uint8_t length) {
+    const uint8_t page = data[0], arg = length > 1 ? data[1] : 0;
+    if (page == SVAL_STATUS_PAGE_STATE) {
+        sval_status_t st;
+        sval_status_collect(&st);
+        if (sval_status_pack(&st, data, length)) return;
+    } else if (page == SVAL_STATUS_PAGE_BUILD) {
+        if (sval_status_pack_build(status_build, arg, data, length)) return;
+    }
+    memset(data, 0, length);
+    data[0] = page;
 }
 
 // SV_TURBO_SCAN: both scan waits to the next faster preset (sval_turbo_us,
@@ -736,6 +764,24 @@ uint8_t sval_get_feature_flags4_kb(void) {
     return flags;
 }
 
+// GET_INFO byte 22 (the fifth feature byte): app rules (0x40, 0x41;
+// app_rules_kb.c) and the status report (0x3F).
+uint8_t sval_get_feature_flags5_kb(void) {
+    return sval_flag5_app_rules | sval_flag5_status_report;
+}
+
+void sval_app_foreground_kb(uint8_t *data, uint8_t length) {
+    sval_app_foreground_command(data, length);
+}
+
+void sval_app_rules_kb(uint8_t *data, uint8_t length) {
+    sval_app_rules_command(data, length);
+}
+
+uint8_t sval_layer_lookup_kb(keypos_t key) {
+    return sval_app_rules_lookup(key);
+}
+
 void sval_pointing_sensor_kb(uint8_t *data, uint8_t length) {
     sval_squal_command(data, length);
 }
@@ -752,76 +798,7 @@ bool sval_host_recent(void) {
     return host_seen_any && timer_elapsed32(host_last_ms) < SVAL_HOST_ACTIVE_MS;
 }
 
-// ---- RGB idle dimming (master). Light idle divides the brightness, deep idle turns the
-// strip off; the first input restores it. Layer colour changes while dimmed keep using the
-// awake brightness so the dimmed value never reaches EEPROM.
-static uint8_t  rgb_idle_applied  = 0; // 0 awake, 1 dimmed, 2 off
-static uint32_t rgb_last_write_ms = 0;
-
-bool sval_rgb_idle_quiesced(void) {
-    if (!is_keyboard_master()) return true;
-    if (!(global_saved_values.idle_flags & SVAL_IDLE_RGB_DIM)) return true;
-    return rgb_idle_applied == 2 && timer_elapsed32(rgb_last_write_ms) > 5;
-}
-static uint8_t rgb_awake_val     = 0;
-static bool     rgb_woken;
-static uint32_t rgb_woken_at;
-
-// Lights up as an input would, without one: the idle dimming counts from now.
-void sval_rgb_wake(void) {
-    rgb_woken    = true;
-    rgb_woken_at = timer_read32();
-}
-static uint8_t rgb_dim_val       = 0;
-static bool    rgb_awake_enabled = false;
-
-uint8_t sval_rgb_awake_val(void) {
-    return rgb_idle_applied ? rgb_awake_val : rgblight_get_val();
-}
-
-static void sval_rgb_idle_restore(void) {
-    if (!rgb_idle_applied) return;
-    sval_clock_full(); // WS2812 timing needs the clock the driver was set up for
-    if (rgb_awake_enabled && !rgblight_is_enabled()) rgblight_enable_noeeprom();
-    // Only undo our own change; if someone adjusted the brightness while dimmed, keep theirs.
-    if (rgb_idle_applied == 2 || rgblight_get_val() == rgb_dim_val) {
-        rgblight_sethsv_noeeprom(rgblight_get_hue(), rgblight_get_sat(), rgb_awake_val);
-    }
-    rgb_idle_applied = 0;
-}
-
-void sval_rgb_idle_task(void) {
-    if (!(global_saved_values.idle_flags & SVAL_IDLE_RGB_DIM)) {
-        sval_rgb_idle_restore();
-        return;
-    }
-    uint32_t quiet = last_input_activity_elapsed();
-    if (rgb_woken && timer_elapsed32(rgb_woken_at) < quiet) quiet = timer_elapsed32(rgb_woken_at); // sval_rgb_wake()
-    uint8_t  want  = 0;
-    if (global_saved_values.scan_deep_after_s && quiet > (uint32_t)global_saved_values.scan_deep_after_s * 1000u) {
-        want = 2;
-    } else if (global_saved_values.scan_idle_after_ms && quiet > global_saved_values.scan_idle_after_ms) {
-        want = 1;
-    }
-    if (want == rgb_idle_applied) return;
-    if (want == 0) {
-        sval_rgb_idle_restore();
-        return;
-    }
-    if (rgb_idle_applied == 0) {
-        rgb_awake_val     = rgblight_get_val();
-        rgb_awake_enabled = rgblight_is_enabled();
-    }
-    if (want == 1) {
-        rgb_dim_val = rgb_awake_val / SVAL_IDLE_RGB_LIGHT_DIV;
-        if (rgb_awake_val && rgb_dim_val < 2) rgb_dim_val = 2;
-        rgblight_sethsv_noeeprom(rgblight_get_hue(), rgblight_get_sat(), rgb_dim_val);
-    } else {
-        rgblight_disable_noeeprom();
-    }
-    rgb_last_write_ms = timer_read32();
-    rgb_idle_applied  = want;
-}
+// RGB idle dimming and the host-sleep blackout: rgb_idle.c.
 
 __attribute__((weak)) void sval_pointer_rest_apply(void) {}
 __attribute__((weak)) void sval_pointer_status(sval_idle_status_t *st) {
@@ -865,7 +842,7 @@ void sval_idle_status(sval_idle_status_t *st) {
     sval_pointer_status(st);
     st->rgb_val_now   = rgblight_get_val();
     st->rgb_val_awake = sval_rgb_awake_val();
-    st->rgb_stage     = rgb_idle_applied;
+    st->rgb_stage     = sval_rgb_idle_stage();
     st->rgb_enabled   = rgblight_is_enabled();
 }
 
@@ -879,7 +856,7 @@ void sval_set_active_layer(uint32_t layer, bool save) {
     if (!is_rgblight_initialized) return;
     struct layer_hsv cols  = global_saved_values.layer_colors[layer];
     uint8_t          awake = sval_rgb_awake_val();
-    uint8_t          shown = rgb_idle_applied == 1 ? rgb_dim_val : awake;
+    uint8_t          shown = sval_rgb_shown_val();
     if (save) {
         rgblight_sethsv(cols.hue, cols.sat, awake); // store with the awake brightness
         if (shown != awake) rgblight_sethsv_noeeprom(cols.hue, cols.sat, shown);
@@ -899,6 +876,10 @@ void sval_set_active_layer(uint32_t layer, bool save) {
 static uint8_t       rgb_resyncs;                     // the half with USB: pings left that resend everything
 static uint8_t       rgb_redraws = SVAL_RGB_SYNC_PINGS; // the other half: pings left that redraw (from boot)
 static volatile bool rgb_redraw_due;
+// The other half: the idle flags changed in a ping, so the trackball's rest mode is applied
+// from housekeeping. The link's handler runs in its own thread and must not write the
+// sensor between the main loop's SPI steps (a burst read, a firmware upload).
+static volatile bool pointer_rest_due;
 
 void kb_sync_listener(uint8_t in_buflen, const void *in_data, uint8_t out_buflen, void *out_data) {
     const presence_rpc_t *in                = (const presence_rpc_t *)in_data;
@@ -912,7 +893,7 @@ void kb_sync_listener(uint8_t in_buflen, const void *in_data, uint8_t out_buflen
     global_saved_values.scan_deep_period_ms = in->scan_deep_period_ms;
     if (global_saved_values.idle_flags != in->idle_flags) {
         global_saved_values.idle_flags = in->idle_flags;
-        sval_pointer_rest_apply();
+        pointer_rest_due               = true; // applied from housekeeping, not from the link's handler
     }
     global_saved_values.scan_deep_clock_idx = in->scan_deep_clock_idx;
     // The master's optical debounce mode, when its ping carries it (RAM only, as above).
@@ -932,11 +913,7 @@ void kb_sync_listener(uint8_t in_buflen, const void *in_data, uint8_t out_buflen
     pad_mode_set(sval_pad_mode_sync_setting(has_mode, has_mode ? in->pad_mode : 0, pad_mode));
     // A ping from the half with USB: the link light's pairing (link_light.h).
     bool    has_quiet = in_buflen >= offsetof(presence_rpc_t, link_quiet) + 1;
-    uint8_t quiet     = has_quiet ? in->link_quiet : 0;
-    if (quiet == SVAL_LINK_QUIET_STOPPING)
-        sval_link_stopped();
-    else
-        sval_link_ping_seen(quiet == SVAL_LINK_QUIET_SUSPEND);
+    sval_link_ping_seen(has_quiet ? in->link_quiet : 0); // noted here, paired from housekeeping
     if (rgb_redraws) rgb_redraw_due = true; // drawn from housekeeping, not from the link's handler
 #ifdef SVAL_UPDATER
     // The master's updater light (D24), when its ping carries it. Measured to
@@ -1043,13 +1020,46 @@ void sval_link_stopping(void) {
 
 bool shutdown_kb(bool jump_to_bootloader) {
     if (!shutdown_user(jump_to_bootloader)) return false;
+#ifdef SVAL_UPDATER
+    // The boot ROM's USB bootloader never feeds the session watchdog.
+    if (jump_to_bootloader) session_watchdog_off();
+#endif
     sval_link_stopping();
     return true;
 }
 
+#ifdef SVAL_UPDATER
+// While USB is suspended the main loop runs no updater pass (chibios.c's
+// suspend loop): no session watchdog. The first pass after the wake turns it
+// on again if the session is still active.
+void suspend_power_down_kb(void) {
+    session_watchdog_off();
+    suspend_power_down_user();
+}
+#endif
+
 static bool is_connected = false;
 bool        sval_other_half_connected(void) {
     return is_connected;
+}
+
+// A settings consolidation erases the whole store, 64 KiB at a time, and this
+// half's main loop (and with it the presence ping) stops for several seconds:
+// before each erase, the half with USB sends the other half a BUSY ping, so it
+// allows a longer silence and shows no link light over a working cable
+// (link_light.h). Called from the wear-leveling driver between erases, with
+// interrupts on (platforms/chibios/drivers/wear_leveling/wear_leveling_rp2040_flash.c).
+// Never from inside a split transaction (the transport's lock is not
+// recursive): a write from there would wait here forever, so it is skipped.
+void wear_leveling_rp2040_erasing_unit(void) {
+    if (!is_keyboard_master() || !is_connected || chMtxGetNextMutexX() != NULL) return;
+#ifdef SVAL_UPDATER
+    if (sval_split_paused()) return; // only the updater's own requests cross a paused link
+#endif
+    presence_rpc_t rpcout;
+    presence_fill(&rpcout, SVAL_LINK_QUIET_BUSY);
+    presence_rsp_t rpcin = {0};
+    transaction_rpc_exec(KEYBOARD_SYNC_A, sizeof(presence_rpc_t), &rpcout, sizeof(presence_rsp_t), &rpcin);
 }
 
 // The other half's pointer identity from its last ping reply (zero = not reported).
@@ -1103,16 +1113,23 @@ uint8_t sval_pad_hands(void) {
 // The scroll kind of each hand's module (enum sval_scroll_kind), and whether
 // the hand has settled: its module answered, or the boot search gave up on one.
 #define SVAL_SCROLL_SETTLE_MS (SVAL_POINTER_PROBE_AFTER_MS + 1000)
+// A hand no half reports (the other half, before or without the link) never
+// settles (sval_scroll_hand_settled).
 static bool scroll_hand_kind(uint8_t hand, uint8_t *kind) {
     sval_pointer_identity_t id;
-    bool                    local;
-    *kind = SVAL_SCROLL_KIND_BALL;
-    if (!sval_pointer_for_hand(hand == 0, &id, &local)) return timer_read32() >= SVAL_SCROLL_SETTLE_MS; // no such half
-    if (id.detected == SVAL_SENSOR_AZOTEQ) *kind = SVAL_SCROLL_KIND_PAD;
-    if (id.detected == SVAL_SENSOR_TRACKPOINT) *kind = SVAL_SCROLL_KIND_TRACKPOINT;
-    if (id.detected == SVAL_SENSOR_NONE) return timer_read32() >= SVAL_SCROLL_SETTLE_MS;
-    if (id.detected == SVAL_SENSOR_NO_RESPONSE) return local ? sval_pointer_searched() : timer_read32() >= SVAL_SCROLL_SETTLE_MS;
-    return true;
+    bool                    local  = false;
+    uint8_t                 state  = SVAL_SCROLL_MODULE_ANSWERED;
+    const bool              passed = timer_read32() >= SVAL_SCROLL_SETTLE_MS;
+    *kind                          = SVAL_SCROLL_KIND_BALL;
+    if (!sval_pointer_for_hand(hand == 0, &id, &local)) {
+        state = SVAL_SCROLL_MODULE_UNSEEN;
+    } else {
+        if (id.detected == SVAL_SENSOR_AZOTEQ) *kind = SVAL_SCROLL_KIND_PAD;
+        if (id.detected == SVAL_SENSOR_TRACKPOINT) *kind = SVAL_SCROLL_KIND_TRACKPOINT;
+        if (id.detected == SVAL_SENSOR_NONE) state = SVAL_SCROLL_MODULE_UNCHECKED;
+        if (id.detected == SVAL_SENSOR_NO_RESPONSE) state = SVAL_SCROLL_MODULE_NO_ANSWER;
+    }
+    return sval_scroll_hand_settled(state, local, sval_pointer_searched(), passed);
 }
 
 // The module a hand's DPI list is held to (enum sval_dpi_module): SVAL_DPI_MODULE_ANY until it is found.
@@ -1195,7 +1212,7 @@ void sval_scroll_speed_task(void) {
 // 0xFF until that half has settled: not checked yet, or its own module missing before the
 // boot probe of the other buses has run (the other half's probe runs on its own clock, so
 // allow it a second more).
-#    define SVAL_POINTER_SETTLED_MS (SVAL_POINTER_PROBE_AFTER_MS + 1000)
+#    define SVAL_POINTER_SETTLED_MS (SVAL_POINTER_PROBE_AFTER_MS + SVAL_DETECT_TP_SETTLE_MS + 1000)
 uint8_t sval_fragment_detect(uint8_t instance_idx) {
     bool left;
     if (instance_idx == SVAL_FRAGMENT_IDX_LEFT_POINTING)
@@ -1316,7 +1333,7 @@ static void sval_usb_wake_handler(void) {
         // Check if host has enabled remote wakeup capability
         if (USB_DRIVER.status & USB_GETSTATUS_REMOTE_WAKEUP_ENABLED) {
             // Check for wake condition (key pressed)
-            if (suspend_wakeup_condition()) {
+            if (sval_usb_wake_key_down()) {
                 usbWakeupHost(&USB_DRIVER);
 #if USB_SUSPEND_WAKEUP_DELAY > 0
                 wait_ms(USB_SUSPEND_WAKEUP_DELAY);
@@ -1374,6 +1391,7 @@ void housekeeping_task_kb(void) {
 #endif
     sval_pointer_probe_task();
     sval_scroll_speed_task();
+    sval_app_rules_task();
 #ifdef SVAL_EITHER_HAND
     sval_side_task();
 #endif
@@ -1381,6 +1399,10 @@ void housekeeping_task_kb(void) {
     if (is_keyboard_master()) sval_typing_pause_task();
     scanlab_housekeeping();
     sval_link_task();
+    if (pointer_rest_due) { // the other half, after a ping changed the idle flags
+        pointer_rest_due = false;
+        sval_pointer_rest_apply();
+    }
     if (rgb_redraw_due) { // the other half, after a ping: draw what the half with USB sent
         rgb_redraw_due = false;
         rgb_redraws--;
@@ -1405,6 +1427,7 @@ void housekeeping_task_kb(void) {
         if (!updater_active())
 #endif
             sval_rgb_idle_task();
+        sval_rgb_host_sleep_task();
         static uint32_t last_ping = 0;
 #ifdef SVAL_UPDATER
         // No presence ping while the split link is paused (D15); the first
@@ -1479,12 +1502,15 @@ void sval_rgb_resync(void) {
 }
 
 // The link light cleared (link_light.h): show the current state at once on both
-// halves, whatever the idle dimming did meanwhile.
+// halves, whatever the idle dimming did meanwhile. From housekeeping (sval_link_task).
 void sval_link_recovered(void) {
     sval_rgb_wake();
     sval_rgb_resync();
     rgb_resyncs = SVAL_RGB_SYNC_PINGS;
     rgb_redraws = SVAL_RGB_SYNC_PINGS;
+    // The other half: the ping that brought the pairing back has been handled
+    // already, so the first redraw is due now, as that ping would have made it.
+    if (!is_keyboard_master()) rgb_redraw_due = true;
 }
 
 void sval_on_reconnect(void) {
@@ -1663,7 +1689,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     global_saved_values.automouse_threshold = value_data[0] | (value_data[1] << 8);
                     break;
                 case id_automouse_decay:
-                    global_saved_values.automouse_decay = value_data[0];
+                    global_saved_values.automouse_decay = sval_automouse_decay_setting(value_data[0]);
                     break;
                 case id_left_automouse:
                     global_saved_values.left_automouse = value_data[0];

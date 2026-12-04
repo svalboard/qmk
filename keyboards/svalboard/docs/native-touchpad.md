@@ -93,10 +93,13 @@ either contact lifts, so the other half's contacts are held at their last
 position for up to 150 ms without a new sample (`SVAL_PTP_REMOTE_STALE_MS`)
 before they are lifted, and a reply with no sample from a half that has been
 sending them counts as a failed fetch until three come in a row (QMK's RPC
-reply carries no checksum). A pad lifted because its samples stopped arms
-again on its next valid sample, so a finger still down is reported again as a
-new contact instead of staying unseen until it lifts; a chip reset or palm
-still waits for an all-up sample. The dev command's status (v3) counts these
+reply carries no checksum), also once the other pad has been lifted as lost.
+A pad lifted because its samples stopped arms again on its next valid sample,
+so a finger still down is reported again as a new contact instead of staying
+unseen until it lifts; a chip reset or palm still waits for an all-up sample.
+Neither is ever a tap: the lift goes out with Confidence clear, and a contact
+that comes back this way lifts with Confidence clear within 300 ms, as after
+the scroll key. The dev command's status (v3) counts these
 lifts per pad.
 
 While Velocity Scroll is on (`SV_VELOCITY_SCROLL` held, or
@@ -166,10 +169,16 @@ on a trackball there, as lost motion.
 - QMK's per-scan transactions and the pad snapshot fetch get a 3 ms deadline
   (`SERIAL_USART_SHORT_TIMEOUT`); the other RPCs, the updater's relay among
   them, keep the 20 ms one, because their other end may take time.
-- The half without USB keeps the interrupt receive: a dedicated high-priority
-  thread drains it, and it only receives short requests. It waits 3 ms for
-  the buffer that follows a handshake (the master sends it at once), so the
-  bytes of a transaction the master gave up on are never taken for the next.
+- The half without USB receives each transaction ID by interrupt, and the
+  buffer that follows the handshake by DMA, straight into the transaction's
+  buffer for exactly its length. Byte by byte, a buffer longer than the
+  FIFO lost bytes whenever that half woke more than 80 us late, as it did at
+  deep idle's low clock (12 to 48 MHz). The channel is armed before the
+  handshake goes out and stopped before the transaction's callback runs, so
+  the updater's flash checks never find it busy; it never takes the next
+  transaction's ID, which stays in the FIFO. It waits 3 ms for the buffer
+  (the master sends it at once), so the bytes of a transaction the master
+  gave up on are never taken for the next.
 
 Dev builds (`SVAL_TOUCH_DEV`) count failures by stage on both halves (and,
 on the half with USB, their cost) over the dev command (0xFC op 0x42 action 7).

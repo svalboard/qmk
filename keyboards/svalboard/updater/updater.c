@@ -129,7 +129,8 @@
 // Settings reset (protocol 4, D42). SETTINGS_RESET, only in IDLE with no held
 // approval and no relay (else BUSY), invalidates the build reset record
 // (kb/build_reset.c, D39) of the other half first (scope 1: over
-// KEYBOARD_UPDATE; UNAVAILABLE and nothing changed if it does not answer),
+// KEYBOARD_UPDATE; UNAVAILABLE and nothing changed if it refuses, TIMEOUT if
+// it does not answer: it may have taken it, and this half changes nothing),
 // then of this half, replies, and resets this half
 // SVAL_UPDATE_SETTINGS_RESET_MS later (the other half resets itself). Each
 // half's next boot then resets every stored setting as for a different build,
@@ -260,6 +261,7 @@ typedef struct {
     update_build_scan_t bi;                 // VERIFYING_IMAGE: the image's build-info records (D45)
     bool                reuse;              // BEGIN asked to keep the slot's verified image
     bool                block_erase;        // BEGIN asked for 64 KiB block erases (the host waits through them)
+    uint32_t            error_ms;           // ERROR: when it latched (updater_active)
 } session_t;
 
 // The image a session last verified in the slot (BEGIN reuse): RAM only, and
@@ -375,6 +377,7 @@ static update_status_t fail(update_status_t status) {
     update_gesture_disarm();
     s.state      = UPDATE_STATE_ERROR;
     s.last_error = status;
+    s.error_ms   = now_ms;
     return status;
 }
 
@@ -920,7 +923,7 @@ static update_status_t op_settings_reset(const uint8_t *req, uint8_t *rsp, bool 
     if (s.state != UPDATE_STATE_IDLE || held.state != HELD_NONE || reset_due || update_relay_busy() || update_split_slave_active()) return UPDATE_BUSY;
     if (!update_flash_available()) return UPDATE_UNAVAILABLE; // no build reset record on a smaller die
     if (req[5] == 1) {
-        // The other half first: with no answer from it, nothing changes.
+        // The other half first: unless it answers OK, this half changes nothing.
         update_presence_t p;
         uint8_t           pr = update_split_other(&p);
         if (pr != UPDATE_PRESENCE_MATCH && pr != UPDATE_PRESENCE_VERSION) return UPDATE_UNAVAILABLE;
@@ -935,7 +938,11 @@ static update_status_t op_settings_reset(const uint8_t *req, uint8_t *rsp, bool 
     return UPDATE_OK;
 }
 
+// The board feeds its session watchdog here (updater_port.h); nothing without one.
+__attribute__((weak)) void updater_port_alive(void) {}
+
 void updater_via_command(uint8_t *data, uint8_t length) {
+    updater_port_alive(); // a host request: the half is answering USB
     uint8_t  cmd = data[0], op = data[2];
     uint8_t *value = &data[3];
     if (cmd != id_custom_set_value && cmd != id_custom_get_value) return; // id_custom_save: nothing here
@@ -1214,10 +1221,16 @@ static struct {
 // The half without USB: written by the presence ping's callback (the split
 // SlaveThread), read by housekeeping. A torn read costs one pass of light.
 static volatile uint8_t rx_light = LIGHT_NO_BYTE, rx_n;
+static volatile bool    rx_seen; // a ping came since this half booted
 
 void updater_split_light_seen(bool has_light, uint8_t light) {
     rx_light = has_light ? light : LIGHT_NO_BYTE;
     rx_n     = rx_n + 1;
+    rx_seen  = true;
+}
+
+bool updater_split_pinged(void) {
+    return rx_seen;
 }
 
 // Work on this half outranks the green flash it just showed: a pair update's
@@ -1420,6 +1433,7 @@ static update_led_mode_t led_mode(void) {
 }
 
 void updater_task(void) {
+    updater_port_alive(); // a main-loop pass
     now_ms                 = updater_port_now_ms();
     uint32_t       pass_t0 = now_ms;
     update_state_t pass_st = s.state;
@@ -1517,8 +1531,19 @@ void updater_task(void) {
     crumb_pass();
 }
 
+// A latched ERROR runs nothing: fail() has already stopped the relay (one past
+// its COMMIT counts through update_relay_busy()) and disarmed the chord. It
+// holds the board only while its red light shows. Then the native touchpad,
+// the other half's pad, pacing and idle dimming come back, although no host
+// sent ABORT; the error stays for STATUS, INFO and ABORT, and a new session
+// still needs ABORT first.
+static bool session_active(void) {
+    if (s.state == UPDATE_STATE_IDLE) return false;
+    return s.state != UPDATE_STATE_ERROR || updater_port_now_ms() - s.error_ms < SVAL_UPDATE_RED_MS;
+}
+
 bool updater_active(void) {
-    return s.state != UPDATE_STATE_IDLE || update_split_slave_active() || update_relay_busy() || update_pair_busy();
+    return session_active() || update_split_slave_active() || update_relay_busy() || update_pair_busy();
 }
 
 update_state_t updater_state(void) {
@@ -1531,6 +1556,7 @@ void updater_host_reset(void) {
     memset(&lt, 0, sizeof(lt));
     rx_light = LIGHT_NO_BYTE;
     rx_n     = 0;
+    rx_seen  = false;
     reset_session();
     held_clear();
     memset(&kept, 0, sizeof(kept)); // RAM: gone with a reset
