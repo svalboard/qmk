@@ -173,6 +173,25 @@ TEST_F(SvalLeader, DoubleTapWithoutLeaderSequenceTypesFallback) {
     VERIFY_AND_CLEAR(driver);
 }
 
+// The table as a storage reset leaves it (every word zero, so every entry off):
+// no fallback. A bare Leader types nothing, and the next key types itself.
+TEST_F(SvalLeader, ResetTableHasNoFallback) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       z    = KeymapKey(0, 3, 0, KC_Z);
+    set_keymap({lead, z});
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    idle_for(1100);
+    VERIFY_AND_CLEAR(driver);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_Z});
+    tap_key(z);
+    VERIFY_AND_CLEAR(driver);
+}
+
 // No fallback: nothing is typed when nothing matches.
 TEST_F(SvalLeader, NoFallbackTypesNothing) {
     TestDriver driver;
