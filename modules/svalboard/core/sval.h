@@ -157,8 +157,8 @@ enum sval_feature_flags4 {
 
 // Fifth feature byte, GET_INFO byte 22. Older firmware leaves it zero.
 enum sval_feature_flags5 {
-    sval_flag5_app_rules     = (1 << 0), // 0x40 and 0x41: app rules (keyboards/svalboard/docs/protocol.md)
-    sval_flag5_status_report = (1 << 1), // 0x3F: the status report SV_OUTPUT_STATUS types, as data
+    sval_flag5_app_rules       = (1 << 0), // 0x40 and 0x41: app rules (keyboards/svalboard/docs/protocol.md)
+    sval_flag5_status_report   = (1 << 1), // 0x3F: the status report SV_OUTPUT_STATUS types, as data
     sval_flag5_leader_fallback = (1 << 2), // SV_LEAD_FALLBACK and the fallback entry: a Leader entry with an empty sequence
 };
 
@@ -414,7 +414,7 @@ void sval_reload_alt_repeat_key(void);
 void sval_reload_leader(void);
 // The fallback SV_LEAD_FALLBACK types, or KC_NO when the board has none.
 uint16_t sval_leader_fallback(void);
-void sval_reload_labels(void);
+void     sval_reload_labels(void);
 
 // Keycode execution helpers
 // Called once for every raw HID packet the host sends, before any dispatch.
