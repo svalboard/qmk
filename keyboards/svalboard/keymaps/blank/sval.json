@@ -437,6 +437,12 @@
             "description": "Unrecognised pointing module",
             "kle": [],
             "widget": {"kind": "pointing", "module": "unknown", "w": 2.5, "h": 2.5}
+        },
+        "pointing_trackball_pmw3610": {
+            "id": 10,
+            "description": "PMW3610 trackball",
+            "kle": [],
+            "widget": {"kind": "pointing", "module": "trackball", "sensor": "pmw3610", "w": 2.5, "h": 2.5}
         }
     },
     "composition": {
@@ -629,7 +635,8 @@
                     {"fragment": "pointing_trackball_pmw3389", "placement": {"x": 4.2, "y": 5.25}, "matrix_map": []},
                     {"fragment": "pointing_touchpad_azoteq",   "placement": {"x": 4.2, "y": 5.25}, "matrix_map": []},
                     {"fragment": "pointing_trackpoint",        "placement": {"x": 4.2, "y": 5.25}, "matrix_map": []},
-                    {"fragment": "pointing_unknown",           "placement": {"x": 4.2, "y": 5.25}, "matrix_map": []}
+                    {"fragment": "pointing_unknown",           "placement": {"x": 4.2, "y": 5.25}, "matrix_map": []},
+                    {"fragment": "pointing_trackball_pmw3610", "placement": {"x": 4.2, "y": 5.25}, "matrix_map": []}
                 ]
             },
             {
@@ -642,7 +649,8 @@
                     {"fragment": "pointing_trackball_pmw3389", "placement": {"x": 18.3, "y": 5.25}, "matrix_map": []},
                     {"fragment": "pointing_touchpad_azoteq",   "placement": {"x": 18.3, "y": 5.25}, "matrix_map": []},
                     {"fragment": "pointing_trackpoint",        "placement": {"x": 18.3, "y": 5.25}, "matrix_map": []},
-                    {"fragment": "pointing_unknown",           "placement": {"x": 18.3, "y": 5.25}, "matrix_map": []}
+                    {"fragment": "pointing_unknown",           "placement": {"x": 18.3, "y": 5.25}, "matrix_map": []},
+                    {"fragment": "pointing_trackball_pmw3610", "placement": {"x": 18.3, "y": 5.25}, "matrix_map": []}
                 ]
             }
         ]

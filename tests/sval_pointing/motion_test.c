@@ -29,7 +29,8 @@ static void test_mapping(void) {
     CHECK(sval_pointing_fragment_for_detected(4) == 9);
     CHECK(sval_pointing_fragment_for_detected(5) == 7);
     CHECK(sval_pointing_fragment_for_detected(6) == 8);
-    CHECK(sval_pointing_fragment_for_detected(7) == 0xFF);
+    CHECK(sval_pointing_fragment_for_detected(7) == 10); // PMW3610
+    CHECK(sval_pointing_fragment_for_detected(8) == 0xFF);
     CHECK(sval_pointing_fragment_for_detected(0xFF) == 0xFF);
 }
 
