@@ -31,12 +31,14 @@ class Pmw3610Tests(unittest.TestCase):
     def test_pmw3610_against_a_simulated_sensor(self):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / 'pmw3610'
-            subprocess.run(['gcc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-DSVAL_PMW3610_HOST_TEST', '-I',
-                            str(HERE), '-I',
-                            str(ROOT / 'keyboards/svalboard'),
-                            str(ROOT / 'keyboards/svalboard/pmw3610.c'),
-                            str(HERE / 'pmw3610_test.c'), '-o',
-                            str(binary)],
+            subprocess.run([
+                'gcc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-DSVAL_PMW3610_HOST_TEST', '-I',
+                str(HERE), '-I',
+                str(ROOT / 'keyboards/svalboard'),
+                str(ROOT / 'keyboards/svalboard/pmw3610.c'),
+                str(HERE / 'pmw3610_test.c'), '-o',
+                str(binary)
+            ],
                            check=True)
             result = subprocess.run([str(binary)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

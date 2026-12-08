@@ -343,7 +343,7 @@ static void ps2_tick(void) {
 }
 
 /* ---- HAL ---- */
-static int contention; // times the host drove a data line a sensor was driving
+static int  contention; // times the host drove a data line a sensor was driving
 static void update(void) {
     pmw_update();
     p3610_update();

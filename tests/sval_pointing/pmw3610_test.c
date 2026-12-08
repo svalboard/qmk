@@ -80,8 +80,10 @@ static void reg_write(uint8_t a, uint8_t v) {
         s.obs_clear_at = now_us;
         return;
     }
-    if (s.page1_sel) s.page1[a] = v;
-    else if (a != 0x00 && a != 0x3F && a != 0x01) s.page0[a] = v;
+    if (s.page1_sel)
+        s.page1[a] = v;
+    else if (a != 0x00 && a != 0x3F && a != 0x01)
+        s.page0[a] = v;
 }
 
 static void sensor_update(void) {
@@ -169,21 +171,21 @@ void p3610_wait_us(uint32_t us) {
 }
 
 static int failures;
-#define CHECK(c)                                                \
-    do {                                                        \
-        if (!(c)) {                                             \
+#define CHECK(c)                                               \
+    do {                                                       \
+        if (!(c)) {                                            \
             printf("FAIL %s:%d %s\n", __func__, __LINE__, #c); \
-            failures++;                                         \
-        }                                                       \
+            failures++;                                        \
+        }                                                      \
     } while (0)
 
 static void fresh(void) {
     memset(host, H_RELEASED, sizeof(host));
     memset(&s, 0, sizeof(s));
-    dev_drive      = -1;
-    now_us         = 0;
-    contention     = timing_faults = clockless_writes = 0;
-    s.obs_clear_at = -1;
+    dev_drive  = -1;
+    now_us     = 0;
+    contention = timing_faults = clockless_writes = 0;
+    s.obs_clear_at                                = -1;
     sensor_reset_regs();
 }
 
@@ -201,7 +203,8 @@ static void cpi_steps(void) {
     CHECK(pmw3610_step_to_cpi(0x60 | 4) == 800); // the invert bits are not CPI
     // Every DPI choice up to the sensor's top is a whole step (svalboard.c dpi_choices).
     const uint16_t choices[] = {200, 400, 600, 800, 1200, 1600, 2400, 3200};
-    for (unsigned i = 0; i < sizeof(choices) / sizeof(choices[0]); i++) CHECK(pmw3610_step_to_cpi(pmw3610_cpi_to_step(choices[i])) == choices[i]);
+    for (unsigned i = 0; i < sizeof(choices) / sizeof(choices[0]); i++)
+        CHECK(pmw3610_step_to_cpi(pmw3610_cpi_to_step(choices[i])) == choices[i]);
 }
 
 static void burst_parsing(void) {
