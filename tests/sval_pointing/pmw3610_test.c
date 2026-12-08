@@ -5,6 +5,8 @@
 #include <string.h>
 #include "pmw3610_test_hal.h"
 #include "pmw3610.h"
+#include "pointing_squal.h"
+#include <stdlib.h>
 
 enum { H_RELEASED, H_LOW, H_HIGH };
 static uint8_t host[32];
@@ -18,7 +20,7 @@ static struct {
     uint8_t addr, out, wdata;
     bool    reading, writing, bursting;
     int     burst_i;
-    uint8_t burst[7];
+    uint8_t burst[PMW3610_BURST_MAX_LEN];
     uint8_t page0[0x80], page1[0x80];
     bool    page1_sel, clk_on;
     long    obs_clear_at; // OBSERVATION written 0 at this time (-1: not)
@@ -140,7 +142,7 @@ static void sensor_update(void) {
                 return;
             }
             s.bits = 0;
-            s.out  = ++s.burst_i < 7 ? s.burst[s.burst_i] : 0;
+            s.out  = ++s.burst_i < PMW3610_BURST_MAX_LEN ? s.burst[s.burst_i] : 0;
         }
         dev_drive = (s.out >> (7 - s.bits++)) & 1;
     }
@@ -299,6 +301,93 @@ static void burst_read(void) {
     CHECK(now_us - t0 < 120);
 }
 
+// The burst run on into SQUAL and the shutter (Sval 0x39), and what the 0x39 read keeps: the
+// Motion byte's MOT bit only (a PMW3610 at rest reads 0x09; bit 3 is not a lift bit here).
+static void quality_burst(void) {
+    fresh();
+    const uint8_t frame[7] = {0x89, 0x02, 0x00, 0x00, 0x8A, 0x00, 0x14}; // as the Mule reads it, ball resting
+    memcpy(s.burst, frame, sizeof(frame));
+    uint8_t buf[PMW3610_BURST_QUALITY_LEN];
+    pmw3610_burst(buf, sizeof(buf));
+    CHECK(memcmp(buf, frame, sizeof(frame)) == 0);
+    sval_squal_read_t q;
+    pmw3610_quality_read(buf, &q);
+    CHECK(q.motion == 0x80 && q.squal == 0x8A && q.shutter == 0x14);
+    CHECK(q.rawsum == 0 && q.rawmax == 0 && q.rawmin == 0);
+    const uint8_t rest[7] = {0x09, 0, 0, 0, 0x60, 0x01, 0x02};
+    pmw3610_quality_read(rest, &q);
+    CHECK(q.motion == 0 && q.squal == 0x60 && q.shutter == 0x102); // no motion, never "lifted"
+    CHECK(contention == 0 && timing_faults == 0);
+}
+
+// The Mule's capture (a fast spin): reports every 4 ms, each with 4 ms of motion, read on a
+// 2425 us loop, so they leave 2.4 or 4.8 ms apart. Unpaced, the loop's output swings between
+// a whole report and nothing; paced, every loop gets its share and nothing is lost or added.
+static void pacing(void) {
+    const uint32_t loop = 2425, period = 4000;
+    const int16_t  per_report = 75; // counts in one report, the capture's steady spin
+    for (int paced = 0; paced < 2; paced++) {
+        pmw3610_pace_t p;
+        pmw3610_pace_init(&p, 0);
+        uint32_t next_report = 1000, t = 0;
+        long     sent = 0, made = 0;
+        int      lo = 1 << 30, hi = 0;
+        bool     pending = false;
+        for (int i = 0; i < 400; i++, t += loop) {
+            while (next_report <= t) { // the MOTION line is low from the report on
+                pending = true;
+                next_report += period;
+            }
+            int16_t x = 0, y = 0;
+            if (pending && i < 300) { // a read: one report (the sensor holds the newest)
+                pending = false;
+                made += per_report;
+                if (paced) {
+                    pmw3610_pace_report(&p, t, 0, per_report);
+                } else {
+                    y = per_report;
+                }
+            }
+            if (paced) pmw3610_pace_take(&p, t, &x, &y);
+            sent += y;
+            if (i >= 20 && i < 280) { // steady spin
+                if (y < lo) lo = y;
+                if (y > hi) hi = y;
+            }
+        }
+        printf("pacing %s: per loop %d to %d counts, %ld sent of %ld\n", paced ? "on" : "off", lo, hi, sent, made);
+        CHECK(sent == made);
+        if (paced) {
+            CHECK(lo >= 40 && hi <= 52); // about 75 * 2425 / 4000 = 45 every loop
+        } else {
+            CHECK(lo == 0 && hi == per_report);
+        }
+    }
+    // The first report after a pause goes out at once, whole.
+    pmw3610_pace_t p;
+    pmw3610_pace_init(&p, 0);
+    int16_t x, y;
+    pmw3610_pace_report(&p, 500000, -30, 12);
+    CHECK(pmw3610_pace_take(&p, 500000, &x, &y) && x == -30 && y == 12);
+    CHECK(!pmw3610_pace_take(&p, 502425, &x, &y) && x == 0 && y == 0);
+    // A report 4 ms later is spread up to the one after: never late by more than a period.
+    pmw3610_pace_report(&p, 504000, 0, 80);
+    long     sum = 0;
+    uint32_t t   = 504000;
+    for (int i = 0; i < 4; i++, t += 2425) {
+        pmw3610_pace_take(&p, t, &x, &y);
+        sum += y;
+        if (t >= 504000 + p.period_us) CHECK(sum == 80);
+    }
+    CHECK(sum == 80);
+    // Big reports don't overflow (12-bit deltas at most, a few queued).
+    pmw3610_pace_init(&p, 0);
+    pmw3610_pace_report(&p, 1000, 2047, -2048);
+    pmw3610_pace_report(&p, 5000, 2047, -2048);
+    pmw3610_pace_take(&p, 20000, &x, &y);
+    CHECK(x == 4094 && y == -4096);
+}
+
 int main(void) {
     cpi_steps();
     orientation();
@@ -308,6 +397,8 @@ int main(void) {
     start_failures();
     cpi_keeps_invert_bits();
     burst_read();
+    quality_burst();
+    pacing();
     printf(failures ? "%d FAILED\n" : "pmw3610 OK\n", failures);
     return failures != 0;
 }

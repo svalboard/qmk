@@ -3,7 +3,8 @@
 //
 // PMW3610 trackball (pmw3610.h) as a pointing_auto driver. The boot probe finds it by its
 // three-wire Product_ID pair (pointing_detect.c); this starts it, reads its motion when its
-// MOTION line (GP23, active low) says there is some, and keeps it running: a health check
+// MOTION line (GP23, active low) says there is some, paces that motion out over the main
+// loop's passes (pmw3610.h), and keeps it running: a health check
 // every 3 s, and restarts after a loss, as the PMW33xx path does (trackball/trackball.c).
 #include "quantum.h"
 #include "pointing_device.h"
@@ -40,6 +41,13 @@ static uint8_t  recover_fails = 0;
 static bool     gave_up      = false;
 // Diagnostics (Scan Lab op 0x13): reads, reads that had motion, and the MOTION line's low reads.
 static uint16_t n_reads = 0, n_moving = 0, n_motion_low = 0;
+static pmw3610_pace_t pace;
+
+// The ChibiOS system timer runs at 1 MHz on the RP2040 (scanlab.c reads it the same way).
+_Static_assert(CH_CFG_ST_FREQUENCY == 1000000, "pacing assumes a 1 MHz system timer");
+static inline uint32_t sensor_now_us(void) {
+    return (uint32_t)chVTGetSystemTimeX();
+}
 
 static bool rest_wanted(void) {
     return (global_saved_values.idle_flags & SVAL_IDLE_POINTER_REST) != 0;
@@ -56,15 +64,17 @@ static bool pmw3610_drv_init(void) {
         inverse_id = i;
     }
     running = r == PMW3610_START_OK;
-    sval_squal_set_down(); // no SQUAL samples from this sensor (Sval 0x39 reads format 0)
     if (running) {
+        sval_squal_set_capable(SVAL_SQUAL_SENSOR_PMW3610); // Sval 0x39 (squal.c)
         perf_shadow   = rest ? PMW3610_PERFORMANCE_REST : PMW3610_PERFORMANCE_AWAKE;
         res_step      = pmw3610_read_res_step();
         was_running   = true;
         recover_fails = 0;
         gave_up       = false;
         check_at      = timer_read32();
+        pmw3610_pace_init(&pace, sensor_now_us());
     } else {
+        sval_squal_set_down();
         dprintf("PMW3610: start failed (%u)\n", r);
     }
     return running;
@@ -85,6 +95,7 @@ static bool sensor_running(void) {
         wait_us(500);
         if (sensor_answers()) return true;
         running      = false;
+        sval_squal_set_down();
         recover_wait = 0;
         recover_at   = now;
         dprintf("PMW3610: failed its health check, restarting\n");
@@ -110,25 +121,44 @@ static bool sensor_running(void) {
     return false;
 }
 
-static report_mouse_t pmw3610_drv_get_report(report_mouse_t mouse_report) {
-    if (!sensor_running()) return mouse_report;
+// Reads the sensor when its MOTION line says there is a report (or every PMW3610_POLL_MS),
+// and hands a report with motion to the pacing.
+static void pmw3610_read_motion(uint32_t now_us) {
     bool line_low = !gpio_read_pin(PMW3610_MOTION_PIN);
-    if (!line_low && timer_elapsed32(poll_at) < PMW3610_POLL_MS) return mouse_report;
+    if (!line_low && timer_elapsed32(poll_at) < PMW3610_POLL_MS) return;
     poll_at = timer_read32();
     if (line_low && n_motion_low < 0xFFFF) n_motion_low++;
-    uint8_t buf[4];
-    pmw3610_burst(buf, sizeof(buf));
+    // While a host polls Sval 0x39 (squal.c) the burst runs on into SQUAL and the shutter.
+    bool    quality = sval_squal_wanted();
+    uint8_t buf[PMW3610_BURST_MAX_LEN];
+    uint8_t len = quality ? PMW3610_BURST_QUALITY_LEN : PMW3610_BURST_MOTION_LEN;
+    pmw3610_burst(buf, len);
     pmw3610_burst_t b;
     bool            moved = pmw3610_parse_burst(buf, &b);
     last_motion = b.motion;
     have_motion = true;
     if (n_reads < 0xFFFF) n_reads++;
-    if (!moved) return mouse_report;
+    if (quality) {
+        sval_squal_read_t q;
+        pmw3610_quality_read(buf, &q);
+        sval_squal_record(&q);
+    }
+    if (!moved) return;
     if (n_moving < 0xFFFF) n_moving++;
     int16_t x, y;
     pmw3610_orient(&b, &x, &y); // the trackball mount's turn (pmw3610.h)
-    mouse_report.x = CONSTRAIN_HID_XY(x);
-    mouse_report.y = CONSTRAIN_HID_XY(y);
+    pmw3610_pace_report(&pace, now_us, x, y);
+}
+
+static report_mouse_t pmw3610_drv_get_report(report_mouse_t mouse_report) {
+    if (!sensor_running()) return mouse_report;
+    uint32_t now_us = sensor_now_us();
+    pmw3610_read_motion(now_us);
+    int16_t x, y;
+    if (pmw3610_pace_take(&pace, now_us, &x, &y)) { // smooth at the loop's rate (pmw3610.h)
+        mouse_report.x = CONSTRAIN_HID_XY(x);
+        mouse_report.y = CONSTRAIN_HID_XY(y);
+    }
     return mouse_report;
 }
 

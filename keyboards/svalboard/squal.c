@@ -13,7 +13,7 @@
 #endif
 
 static bool              capable;
-static bool              is3389;
+static uint8_t           sensor; // enum sval_squal_sensor
 static bool              requested; // a host has asked at least once
 static bool              armed;     // the ring is filling for the current host session
 static uint32_t          last_req_ms;
@@ -28,9 +28,9 @@ static sval_squal_ring_t ring;
 #define SQUAL_LOCK() osalSysLock()
 #define SQUAL_UNLOCK() osalSysUnlock()
 
-void sval_squal_set_capable(bool is_pmw3389) {
+void sval_squal_set_capable(uint8_t which) {
     capable = true;
-    is3389  = is_pmw3389;
+    sensor  = which;
 }
 
 void sval_squal_set_down(void) {
@@ -83,13 +83,14 @@ static void local_reply(uint8_t *out, uint8_t op, uint16_t arg) {
         memset(out, 0, SVAL_SQUAL_REPLY_LEN);
         return;
     }
-    uint8_t flags = SVAL_SQUAL_F_CAPABLE | (is3389 ? SVAL_SQUAL_F_3389 : 0) | (is_keyboard_left() ? 0 : SVAL_SQUAL_F_RIGHT);
+    uint8_t flags = SVAL_SQUAL_F_CAPABLE | (sensor == SVAL_SQUAL_SENSOR_PMW3389 ? SVAL_SQUAL_F_3389 : 0) | (is_keyboard_left() ? 0 : SVAL_SQUAL_F_RIGHT);
     SQUAL_LOCK();
     if (op == SVAL_SQUAL_OP_STATS)
         sval_squal_pack_stats(out, &ring, arg, reads_per_s, flags);
     else
         sval_squal_pack_samples(out, &ring, arg, flags);
     SQUAL_UNLOCK();
+    if (sensor == SVAL_SQUAL_SENSOR_PMW3610) out[0] = SVAL_SQUAL_FORMAT_PMW3610;
 }
 
 bool sval_squal_split_rpc(uint8_t in_len, const uint8_t *in, uint8_t out_len, uint8_t *out) {

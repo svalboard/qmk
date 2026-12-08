@@ -24,6 +24,8 @@
 #define PMW3610_REG_DELTA_Y_L 0x04
 #define PMW3610_REG_DELTA_XY_H 0x05
 #define PMW3610_REG_SQUAL 0x06
+#define PMW3610_REG_SHUTTER_H 0x07
+#define PMW3610_REG_SHUTTER_L 0x08
 #define PMW3610_REG_PERFORMANCE 0x11
 #define PMW3610_REG_BURST_READ 0x12
 #define PMW3610_REG_RUN_DOWNSHIFT 0x1B
@@ -82,6 +84,45 @@ typedef struct {
     int16_t dx, dy;
 } pmw3610_burst_t;
 bool pmw3610_parse_burst(const uint8_t buf[4], pmw3610_burst_t *out);
+
+// Burst lengths. The burst reads the registers from Motion on: the four motion bytes, or
+// on into SQUAL and Shutter_Upper/Lower while a host polls Sval 0x39 (squal.c).
+#define PMW3610_BURST_MOTION_LEN 4
+#define PMW3610_BURST_QUALITY_LEN 7
+#define PMW3610_BURST_MAX_LEN 10
+
+// The Sval 0x39 read from a PMW3610_BURST_QUALITY_LEN burst: SQUAL, the shutter, and the
+// Motion byte's MOT bit only (bit 3 is not a lift bit on this sensor).
+struct sval_squal_read;
+void pmw3610_quality_read(const uint8_t *buf, struct sval_squal_read *q);
+
+// Motion pacing. The PMW3610 makes a motion report every 4 ms at most (250 Hz, its fastest
+// run-mode rate, PERFORMANCE 0x_D), and each report holds that 4 ms of motion. The main loop
+// reads it on its own grid (a matrix frame, about 2.4 ms), so reports reach the computer
+// 2.4 or 4.8 ms apart with the same motion in each: at speed the pointer stutters between
+// half and double speed. The PMW33xx counts all the time and is read every loop, so its
+// motion follows the time between reads. Pacing gives each loop the share of the newest
+// report that its time covers, ending at the next report: smooth motion at the loop's rate,
+// at most one report period (about 4 ms) later. The first report after a pause, when there
+// is no rate to match, goes out at once.
+typedef struct {
+    int32_t  x, y;          // counts not sent yet
+    uint32_t last_us;       // the last pmw3610_pace_take
+    uint32_t due_us;        // everything pending is out by then
+    uint32_t report_us;     // the last report
+    uint32_t period_us;     // the sensor's report period, measured
+    bool     have_report;
+} pmw3610_pace_t;
+
+#define PMW3610_PACE_PERIOD_US 4000     // the sensor's own, until measured
+#define PMW3610_PACE_PERIOD_MIN_US 2000
+#define PMW3610_PACE_PERIOD_MAX_US 8000
+
+void pmw3610_pace_init(pmw3610_pace_t *p, uint32_t now_us);
+// A report with motion (after the mount's turn).
+void pmw3610_pace_report(pmw3610_pace_t *p, uint32_t now_us, int16_t x, int16_t y);
+// What to send now; true when there is something.
+bool pmw3610_pace_take(pmw3610_pace_t *p, uint32_t now_us, int16_t *x, int16_t *y);
 
 // The sensor's deltas as pointer motion on the Svalboard trackball mount. The PMW33xx
 // trackball turns them x = -dY, y = -dX (trackball/trackball.c); the PMW3610's X counts

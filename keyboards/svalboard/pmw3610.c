@@ -3,6 +3,7 @@
 //
 // PMW3610 three-wire SPI and start sequence; see pmw3610.h.
 #include "pmw3610.h"
+#include "pointing_squal.h"
 
 #ifdef SVAL_PMW3610_HOST_TEST
 // The host test supplies the pins and a simulated sensor (tests/sval_pointing/pmw3610_test.c).
@@ -45,6 +46,76 @@ bool pmw3610_parse_burst(const uint8_t buf[4], pmw3610_burst_t *out) {
     out->dx     = p3610_sign_extend12((uint16_t)((buf[3] & 0xF0) << 4) | buf[1]);
     out->dy     = p3610_sign_extend12((uint16_t)((buf[3] & 0x0F) << 8) | buf[2]);
     return (buf[0] & PMW3610_MOTION_MOT) != 0;
+}
+
+void pmw3610_quality_read(const uint8_t *buf, struct sval_squal_read *q) {
+    memset(q, 0, sizeof(*q));
+    q->motion  = buf[0] & PMW3610_MOTION_MOT;
+    q->squal   = buf[4];
+    q->shutter = (uint16_t)((buf[5] << 8) | buf[6]);
+}
+
+void pmw3610_pace_init(pmw3610_pace_t *p, uint32_t now_us) {
+    memset(p, 0, sizeof(*p));
+    p->last_us   = now_us;
+    p->due_us    = now_us;
+    p->period_us = PMW3610_PACE_PERIOD_US;
+}
+
+void pmw3610_pace_report(pmw3610_pace_t *p, uint32_t now_us, int16_t x, int16_t y) {
+    uint32_t gap = now_us - p->report_us;
+    bool     steady = p->have_report && gap <= 2 * p->period_us;
+    if (steady) { // the rate the sensor runs at: a running average, held to a sane range
+        uint32_t g = gap < PMW3610_PACE_PERIOD_MIN_US ? PMW3610_PACE_PERIOD_MIN_US : gap > PMW3610_PACE_PERIOD_MAX_US ? PMW3610_PACE_PERIOD_MAX_US : gap;
+        p->period_us = (3 * p->period_us + g) / 4;
+    }
+    p->report_us   = now_us;
+    p->have_report = true;
+    p->x += x;
+    p->y += y;
+    // Out by the next report. The reports keep the sensor's own steady clock, so the time due
+    // moves on by one period, whenever the loop happened to read this one (up to a loop late),
+    // pulled an eighth of the way toward this read's own guess (it was made about a loop ago, so
+    // the next comes about 3/4 period from now) so it can't drift, and kept between half a
+    // period and two periods ahead. The first after a pause goes now.
+    if (!steady) {
+        p->due_us = now_us;
+    } else {
+        uint32_t guess = now_us + p->period_us * 3 / 4;
+        uint32_t due   = p->due_us + p->period_us;
+        due += (uint32_t)((int32_t)(guess - due) / 8);
+        if ((int32_t)(due - now_us) < (int32_t)(p->period_us / 2)) due = now_us + p->period_us / 2;
+        if ((int32_t)(due - now_us) > (int32_t)(2 * p->period_us)) due = now_us + 2 * p->period_us;
+        p->due_us = due;
+    }
+}
+
+bool pmw3610_pace_take(pmw3610_pace_t *p, uint32_t now_us, int16_t *x, int16_t *y) {
+    uint32_t from = p->last_us;
+    p->last_us    = now_us;
+    *x = *y = 0;
+    if (p->x == 0 && p->y == 0) return false;
+    int32_t left = (int32_t)(p->due_us - now_us);
+    int32_t tx, ty;
+    if (left <= 0) {
+        tx = p->x;
+        ty = p->y;
+    } else {
+        // This loop's share of what's left: the time since the last take over the time from it to due.
+        int32_t span = (int32_t)(p->due_us - from);
+        int32_t step = (int32_t)(now_us - from);
+        tx = p->x * step / span;
+        ty = p->y * step / span;
+    }
+    if (tx > INT16_MAX) tx = INT16_MAX;
+    if (tx < -INT16_MAX) tx = -INT16_MAX;
+    if (ty > INT16_MAX) ty = INT16_MAX;
+    if (ty < -INT16_MAX) ty = -INT16_MAX;
+    p->x -= tx;
+    p->y -= ty;
+    *x = (int16_t)tx;
+    *y = (int16_t)ty;
+    return tx || ty;
 }
 
 void pmw3610_orient(const pmw3610_burst_t *b, int16_t *x, int16_t *y) {
