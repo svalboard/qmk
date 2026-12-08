@@ -207,6 +207,21 @@ static void cpi_steps(void) {
         CHECK(pmw3610_step_to_cpi(pmw3610_cpi_to_step(choices[i])) == choices[i]);
 }
 
+// The mount's turn: the PMW33xx trackball gives x = -dY, y = -dX (trackball/trackball.c); the
+// PMW3610's X runs the other way on the same mount (checked with a ball), so only x differs.
+static void orientation(void) {
+    pmw3610_burst_t b = {.motion = 0x80, .dx = 5, .dy = -3};
+    int16_t         x, y;
+    pmw3610_orient(&b, &x, &y);
+    CHECK(x == -3 && y == -5);
+    int16_t pmw33xx_x = (int16_t)-b.dy, pmw33xx_y = (int16_t)-b.dx;
+    CHECK(x == -pmw33xx_x && y == pmw33xx_y);
+    b.dx = -2048;
+    b.dy = 2047;
+    pmw3610_orient(&b, &x, &y);
+    CHECK(x == 2047 && y == 2048); // the 12-bit extremes fit
+}
+
 static void burst_parsing(void) {
     pmw3610_burst_t b;
     const uint8_t   still[4] = {0x00, 0, 0, 0};
@@ -286,6 +301,7 @@ static void burst_read(void) {
 
 int main(void) {
     cpi_steps();
+    orientation();
     burst_parsing();
     reads_and_ids();
     start_sequence();

@@ -47,6 +47,11 @@ bool pmw3610_parse_burst(const uint8_t buf[4], pmw3610_burst_t *out) {
     return (buf[0] & PMW3610_MOTION_MOT) != 0;
 }
 
+void pmw3610_orient(const pmw3610_burst_t *b, int16_t *x, int16_t *y) {
+    *x = b->dy;
+    *y = (int16_t)-b->dx;
+}
+
 // Mode 3: the clock idles high. The sensor takes a bit on the rising edge and puts its next
 // bit out on the falling edge, so each bit is: clock low, data, wait, clock high, (sample), wait.
 static void p3610_select_chip(void) {

@@ -83,6 +83,12 @@ typedef struct {
 } pmw3610_burst_t;
 bool pmw3610_parse_burst(const uint8_t buf[4], pmw3610_burst_t *out);
 
+// The sensor's deltas as pointer motion on the Svalboard trackball mount. The PMW33xx
+// trackball turns them x = -dY, y = -dX (trackball/trackball.c); the PMW3610's X counts
+// the other way on the same mount, so here x = +dY, y = -dX. The hand's rotation and
+// invert settings apply after this, as for every module.
+void pmw3610_orient(const pmw3610_burst_t *b, int16_t *x, int16_t *y);
+
 // The bus (blocking, bit-banged).
 uint8_t pmw3610_read(uint8_t reg);
 void    pmw3610_write(uint8_t reg, uint8_t value); // no SPI clock request: callers wrap it

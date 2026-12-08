@@ -125,9 +125,10 @@ static report_mouse_t pmw3610_drv_get_report(report_mouse_t mouse_report) {
     if (n_reads < 0xFFFF) n_reads++;
     if (!moved) return mouse_report;
     if (n_moving < 0xFFFF) n_moving++;
-    // The same turn as the PMW33xx trackball (trackball/trackball.c): x from -Y, y from -X.
-    mouse_report.x = CONSTRAIN_HID_XY(-b.dy);
-    mouse_report.y = CONSTRAIN_HID_XY(-b.dx);
+    int16_t x, y;
+    pmw3610_orient(&b, &x, &y); // the trackball mount's turn (pmw3610.h)
+    mouse_report.x = CONSTRAIN_HID_XY(x);
+    mouse_report.y = CONSTRAIN_HID_XY(y);
     return mouse_report;
 }
 
