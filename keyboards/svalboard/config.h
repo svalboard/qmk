@@ -222,6 +222,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 // Thumb handedness strap: the WS2812 data pin, which reaches the thumb's
 // LED_DIN. A left thumb with R7 fitted pulls it to ground through 10k.
+// Read at boot as a diagnostic only; it does not choose the side.
 #ifndef SVAL_THUMB_HAND_PIN
     #define SVAL_THUMB_HAND_PIN GP19 // thumb LED_DIN; R7 strap on a left thumb
 #endif

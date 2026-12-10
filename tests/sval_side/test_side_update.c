@@ -5,7 +5,9 @@
 // crosses the paused link, none writes flash or restarts a half in the middle
 // of its session. On the half without USB, a relayed write is refused while
 // its session runs, and one taken just before waits, with its restart, until
-// the session is over. Built and run by util/updater_test/run.sh.
+// the session is over. The thumb strap read at boot never picks the side or
+// refuses a write, and GET reports it as "none". Built and run by
+// util/updater_test/run.sh.
 #include <stdio.h>
 #include "side_stub.h"
 #include "side.h"
@@ -71,11 +73,12 @@ uint8_t eeprom_read_byte(const uint8_t *addr) {
     (void)addr;
     return 0xFF;
 }
-uint8_t sval_thumb_hand(void) {
-    return 0; // no strap
+static uint8_t thumb_class, thumb_raw; // the boot read: 0 no strap, 1 left, 4 right
+uint8_t        sval_thumb_hand(void) {
+    return thumb_class;
 }
 uint8_t sval_thumb_hand_raw(void) {
-    return 0;
+    return thumb_raw;
 }
 bool sval_other_half_connected(void) {
     return connected;
@@ -204,11 +207,37 @@ static void test_other_half(void) {
     CHECK(resets == 1);
 }
 
+// A thumb strap read at boot: a diagnostic only.
+static void test_strap_ignored(void) {
+    master      = true;
+    thumb_class = 1; // a left strap
+    thumb_raw   = 0x00;
+    // Writes for the other side and clears are taken.
+    CHECK(side_set(0, SVAL_SIDE_RIGHT, 0) == SVAL_SIDE_OK);
+    CHECK(side_clear(0) == SVAL_SIDE_OK);
+    CHECK(side_set(0, SVAL_SIDE_RIGHT, 0) == SVAL_SIDE_OK);
+    CHECK(relayed_set(SVAL_SIDE_RIGHT) == 7);
+    tasks(300); // the relayed write and its restart
+    // The next boot runs as the stored side, not the strap's.
+    sval_side_init();
+    CHECK(sval_side() == SVAL_SIDE_RIGHT && sval_side_source() == SVAL_SIDE_SRC_HOST);
+    // GET: the strap field is always "none"; the raw read is still there.
+    thumb_class   = 4; // a right strap
+    thumb_raw     = 0x83;
+    uint8_t d[16] = {0};
+    sval_side_command(d, sizeof(d));
+    CHECK(d[1] == SVAL_SIDE_OK && d[3] == SVAL_SIDE_RIGHT);
+    CHECK(d[5] == 0 && d[6] == 0x83);
+    CHECK((d[14] & 16) == 0);
+    thumb_class = thumb_raw = 0;
+}
+
 int main(void) {
     memset(sim_top, 0xFF, sizeof(sim_top));
     sval_side_init();
     test_master();
     test_other_half();
+    test_strap_ignored();
     printf("side writes during an update: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

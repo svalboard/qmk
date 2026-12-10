@@ -182,7 +182,9 @@ bool    sval_hw_rev_is_flipfet(void);
 // WS2812 data pin) with the thumb row on. A left thumb with R7 (10k LED_DIN
 // to GND) reads low under both pulls; a right thumb with R7 (10k LED_DIN to
 // the thumb row) reads high under both. DEFAULT is not "right": it is also an
-// unmodified thumb, no thumb, or a thumb on the 8-pin cable.
+// unmodified thumb, no thumb, or a thumb on the 8-pin cable. A diagnostic
+// only (VIA value id_thumb_hand, Sval 0x33 GET strap raw): it does not choose
+// the side (side.h).
 enum sval_thumb_hand {
     SVAL_THUMB_HAND_DEFAULT    = 0, // pull-up 1, pull-down 0: no strap
     SVAL_THUMB_HAND_LEFT       = 1, // pull-up 0, pull-down 0: TCL R7 fitted
