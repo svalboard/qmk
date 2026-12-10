@@ -30,8 +30,8 @@ There are no `.svup` files any more. Each file can be used in two ways:
   (one chord for both halves, as for any install a host starts).
 
 The image is the one-image build (`svalboard/either`, hand 2 in its manifest
-and build info): each half takes its side at startup from the thumb strap,
-then its stored side record (`SVSD`, 0xFFB000/0xFFC000), then a one-time
+and build info): each half takes its side at startup from its stored side
+record (`SVSD`, 0xFFB000/0xFFC000), then a one-time
 migration from the EEPROM handedness byte a per-side build left
 (`keyboards/svalboard/side.h`, Sval `0x33`). So the half a file is copied onto
 keeps its side, the other half keeps its side, and the file carries no side
@@ -139,9 +139,7 @@ sets its side. No host software is needed.
 - **The side.** Every boot runs as the build's side. When the stored side
   record says anything else (another side, unknown, or no record) the half
   rewrites it with source 5 (BUILD). A later one-image update, by hand or
-  from Keybard, finds the record and keeps the side. A thumb strap still
-  wins: a half whose strap says the other side runs as the strap's side and
-  keeps the strap's record, and Sval `0x33` GET reports it (flags bit 4).
+  from Keybard, finds the record and keeps the side.
   While the file runs, a host cannot set or clear the other side (Sval `0x33`
   status 8, BUILD): the file owns the side until another image is installed.
 - **One half only.** The file is a plain UF2 of the image, one contiguous run
@@ -426,7 +424,7 @@ Host (`util/updater_test/run.sh`):
 - `tests/sval_updater/test_release_artifacts.py`: the release lint of the two
   pair UF2 files and the two one-side files.
 - `tests/sval_updater/test_side.c`: the one-side builds' side (over a record,
-  an unknown record, migration; under a strap; host writes; the board flows
+  an unknown record, migration, a strap record; host writes; the board flows
   from a half with no side to a later one-image release).
 
 On the test boards (right half with USB, left half behind the split cable),

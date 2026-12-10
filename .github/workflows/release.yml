@@ -20,8 +20,7 @@ name: Release QMK Firmware
 #   gh workflow run release.yml -R svalboard/qmk --ref x3 -f tag=x3
 #
 # A release is four files. Two are pair UF2s, one per keymap: svalboard/either,
-# one image for both halves (the side comes from the thumb strap or the stored
-# side record), the auto build that drives whichever pointing module is
+# one image for both halves (the side comes from the stored side record), the auto build that drives whichever pointing module is
 # attached (D34), with the sval keymap and with the blank keymap (no key
 # bindings: a test image for checking every key after a build, D40). Each is a
 # release updater build (SVAL_UPDATER=yes SVAL_UPDATE_RELEASE=yes;
