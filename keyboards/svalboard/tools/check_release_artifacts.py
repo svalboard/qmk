@@ -53,8 +53,7 @@ sys.path.insert(0, str(HERE))
 import make_update as mu  # noqa: E402
 
 # The release builds: release.yml's build matrix. One image for both halves
-# (svalboard/either: the side comes from the thumb strap or the stored side
-# record), the auto build with every pointing driver (pointing_id auto, D34);
+# (svalboard/either: the side comes from the stored side record), the auto build with every pointing driver (pointing_id auto, D34);
 # keymaps sval and blank, the test image with no key bindings (D40).
 RELEASE_KEYMAPS = ("sval", "blank")
 RELEASE_BUILDS = [("svalboard/either", km) for km in RELEASE_KEYMAPS]

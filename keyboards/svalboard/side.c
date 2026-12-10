@@ -6,10 +6,6 @@
 #include <string.h>
 #include "side.h"
 
-// The strap classes this file reads (enum sval_thumb_hand, svalboard.h).
-#define STRAP_LEFT 1
-#define STRAP_RIGHT 4
-
 // ---- the record and the boot-time choice (host-tested: tests/sval_updater/test_side.c) ----
 
 uint32_t sval_side_crc32(const uint8_t *p, size_t n) {
@@ -114,23 +110,8 @@ uint8_t sval_side_from_vial_store(sval_side_word_fn word, void *ctx) {
     return sval_side_from_eeconfig((uint16_t)(head[0] | (head[1] << 8)), head[SVAL_SIDE_EECONFIG_HANDEDNESS]);
 }
 
-uint8_t sval_side_from_strap(uint8_t strap_class) {
-    return strap_class == STRAP_LEFT ? SVAL_SIDE_LEFT : strap_class == STRAP_RIGHT ? SVAL_SIDE_RIGHT : SVAL_SIDE_UNKNOWN;
-}
-
-void sval_side_decide(uint8_t strap_side, uint8_t build_side, const sval_side_record_t *rec, uint8_t migrated, sval_side_decision_t *d) {
+void sval_side_decide(uint8_t build_side, const sval_side_record_t *rec, uint8_t migrated, sval_side_decision_t *d) {
     memset(d, 0, sizeof(*d));
-    // The strap is the hardware itself: it wins over a one-side build too.
-    if (strap_side != SVAL_SIDE_UNKNOWN) {
-        d->side   = strap_side;
-        d->source = SVAL_SIDE_SRC_STRAP;
-        if (!rec || rec->side != strap_side) {
-            d->write        = true;
-            d->write_side   = strap_side;
-            d->write_source = SVAL_SIDE_SRC_STRAP;
-        }
-        return;
-    }
     // A one-side build: its side on every boot, and the record kept to it, so
     // the next one-image build finds the side.
     if (build_side != SVAL_SIDE_UNKNOWN) {
@@ -158,12 +139,11 @@ void sval_side_decide(uint8_t strap_side, uint8_t build_side, const sval_side_re
     d->write_source = d->source;
 }
 
-uint8_t sval_side_host_check(uint8_t strap_side, uint8_t build_side, uint8_t side, uint8_t source) {
+uint8_t sval_side_host_check(uint8_t build_side, uint8_t side, uint8_t source) {
     if (!side_value_ok(side)) return SVAL_SIDE_INVALID;
     if (side == SVAL_SIDE_UNKNOWN ? source != SVAL_SIDE_SRC_NONE : (source != SVAL_SIDE_SRC_FACTORY && source != SVAL_SIDE_SRC_HOST)) return SVAL_SIDE_INVALID;
-    if (strap_side != SVAL_SIDE_UNKNOWN && side != strap_side) return SVAL_SIDE_STRAP;
-    // A one-side build without a strap: its side is the only one (a clear included).
-    if (strap_side == SVAL_SIDE_UNKNOWN && build_side != SVAL_SIDE_UNKNOWN && side != build_side) return SVAL_SIDE_BUILD;
+    // A one-side build: its side is the only one (a clear included).
+    if (build_side != SVAL_SIDE_UNKNOWN && side != build_side) return SVAL_SIDE_BUILD;
     return SVAL_SIDE_OK;
 }
 
@@ -267,7 +247,6 @@ void board_init(void) {
 }
 
 void sval_side_init(void) {
-    const uint8_t             strap    = sval_side_from_strap(sval_thumb_hand());
     const sval_side_record_t *rec      = stored(NULL);
     uint8_t                   migrated = SVAL_SIDE_UNKNOWN;
     // The handedness byte is read before build_reset_pre_init() can format the
@@ -282,7 +261,7 @@ void sval_side_init(void) {
         if (migrated == SVAL_SIDE_UNKNOWN && sval_side_from_eeconfig(magic, 0) == SVAL_SIDE_UNKNOWN) migrated = vial_side;
     }
     sval_side_decision_t d;
-    sval_side_decide(strap, SVAL_SIDE_OF_BUILD, rec, migrated, &d);
+    sval_side_decide(SVAL_SIDE_OF_BUILD, rec, migrated, &d);
     side   = d.side;
     source = d.source;
     if (d.write && identity_available()) save(d.write_side, d.write_source);
@@ -342,7 +321,7 @@ bool pre_process_record_kb(uint16_t keycode, keyrecord_t *record) {
 }
 
 static uint8_t host_write(uint8_t s, uint8_t src, uint8_t flags) {
-    uint8_t st = sval_side_host_check(sval_side_from_strap(sval_thumb_hand()), SVAL_SIDE_OF_BUILD, s, src);
+    uint8_t st = sval_side_host_check(SVAL_SIDE_OF_BUILD, s, src);
     if (st == SVAL_SIDE_OK) st = save(s, src);
     if (st == SVAL_SIDE_OK && (flags & 1)) {
         restart_at = timer_read32() + 100;
@@ -498,7 +477,7 @@ static uint8_t relay(uint8_t op, uint8_t s, uint8_t src, uint8_t flags) {
 
 bool sval_side_rpc(uint8_t in_len, const uint8_t *in, uint8_t out_len, uint8_t *out) {
     if (in_len < 5 || in[0] != SVAL_SIDE_RPC_OP || out_len < 2) return false;
-    uint8_t st = sval_side_host_check(sval_side_from_strap(sval_thumb_hand()), SVAL_SIDE_OF_BUILD, in[2], in[3]);
+    uint8_t st = sval_side_host_check(SVAL_SIDE_OF_BUILD, in[2], in[3]);
     if (st == SVAL_SIDE_OK && !identity_available()) st = SVAL_SIDE_UNAVAILABLE;
     if (st == SVAL_SIDE_OK && update_busy()) st = SVAL_SIDE_BUSY;
     if (st == SVAL_SIDE_OK) {
@@ -524,8 +503,8 @@ void sval_side_command(uint8_t *d, uint8_t length) {
         d[2]  = SIDE_FORMAT;
         d[3]  = side;
         d[4]  = source;
-        d[5]  = sval_thumb_hand();
-        d[6]  = sval_thumb_hand_raw();
+        d[5]  = 0;                     // strap: always "none", the side never comes from the thumb
+        d[6]  = sval_thumb_hand_raw(); // the boot read's raw bits, a diagnostic only
         d[7]  = rec ? rec->side : 0xFE; // 0xFE: no record (or no record area)
         d[8]  = rec ? rec->source : 0;
         d[9]  = (other_connected ? 1 : 0) | (other_reported ? 2 : 0);
@@ -533,7 +512,7 @@ void sval_side_command(uint8_t *d, uint8_t length) {
         d[11] = pair_now();
         d[12] = sval_side_link_tx(&how);
         d[13] = how;
-        d[14] = (sval_side_input_blocked() ? 1 : 0) | (rec && rec->side != side ? 2 : 0) | (identity_available() ? 4 : 0) | (is_keyboard_master() ? 8 : 0) | (SVAL_SIDE_OF_BUILD != SVAL_SIDE_UNKNOWN && side != SVAL_SIDE_OF_BUILD ? 16 : 0);
+        d[14] = (sval_side_input_blocked() ? 1 : 0) | (rec && rec->side != side ? 2 : 0) | (identity_available() ? 4 : 0) | (is_keyboard_master() ? 8 : 0);
         d[15] = SVAL_SIDE_OF_BUILD; // a one-side build's side, FF in the either builds
         return;
     }

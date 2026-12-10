@@ -981,8 +981,7 @@ one-shot forms agree.
 
 **What a release is (D34, D40).** From x4 on, two files:
 `svalboard/either:sval` and `svalboard/either:blank`, one image for both
-halves (each half takes its side from its thumb strap or its stored side
-record), the auto build, which carries every pointing driver and starts
+halves (each half takes its side from its stored side record), the auto build, which carries every pointing driver and starts
 whichever module is attached (pointing ID 5), and the native touchpad for
 Azoteq pads (`keyboards/svalboard/docs/native-touchpad.md`). The `blank` image
 has no key bindings: a test image for checking every key after a build. Each

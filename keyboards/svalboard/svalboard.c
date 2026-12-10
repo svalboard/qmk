@@ -224,7 +224,8 @@ bool sval_hw_rev_is_flipfet(void) {
 // Thumb handedness strap. A left thumb (TCL Gen 2) with R7 fitted has 10k
 // from LED_DIN to GND; a right thumb (TCR) with its R7 fitted has 10k from
 // LED_DIN to the thumb row. LED_DIN is the WS2812 data pin. Read once at
-// boot, before the LED driver, the matrix and split init touch the pins.
+// boot, before the LED driver, the matrix and split init touch the pins. A
+// diagnostic only: the side comes from side.c, never from this read.
 //
 // The thumb row is switched on for the read, so a right thumb's pull-up has a
 // row to pull to. GPIO8 drives a P-channel FET's gate directly on every main

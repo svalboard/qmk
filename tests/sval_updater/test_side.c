@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Host test for the side record of the either-hand builds (keyboards/svalboard/side.c):
-// the boot-time priority (strap, record, migration, unknown), the record
+// the boot-time priority (build side, record, migration, unknown; the thumb
+// strap plays no part), the record
 // surviving a build-change settings reset, migration from a board a per-hand
 // build (EE_HANDS + INIT_EE_HANDS_*) left, power cuts during a write, host
 // writes, the pairing report (both halves claiming the same side), and the
@@ -10,7 +11,9 @@
 //
 // The board is modeled as two side sectors, the settings (the EECONFIG magic
 // and handedness byte at offset 14) and the build reset record, booted the
-// way svalboard.c does: strap probe, sval_side_init(), build_reset_pre_init().
+// way svalboard.c does: sval_side_init(), build_reset_pre_init(). The thumb
+// strap read at boot is a diagnostic only: the boots below take the strap the
+// thumb has, to show that it never changes the side.
 
 #include <stdio.h>
 #include <string.h>
@@ -72,11 +75,12 @@ static void eeconfig_init(int per_hand_left) {
 // One boot of an either-hand build with image hash `image`: a one-image
 // build (build_side SVAL_SIDE_UNKNOWN) or a one-side build (SVAL_BUILD_SIDE).
 static void boot_build(uint8_t strap, uint8_t build_side, uint32_t image) {
+    (void)strap; // read at boot, never used for the side
     bool                      write_b;
     const sval_side_record_t *rec      = sval_side_newest(&sector[0], &sector[1], &write_b);
     uint8_t                   migrated = rec || build_side != SVAL_SIDE_UNKNOWN ? SVAL_SIDE_UNKNOWN : sval_side_from_eeconfig(ee_magic, ee_hand);
     sval_side_decision_t      d;
-    sval_side_decide(sval_side_from_strap(strap), build_side, rec, migrated, &d);
+    sval_side_decide(build_side, rec, migrated, &d);
     side_now   = d.side;
     source_now = d.source;
     if (d.write) side_write(d.write_side, d.write_source);
@@ -148,34 +152,25 @@ static void test_copies(void) {
 static void test_priority(void) {
     sval_side_record_t   rec;
     sval_side_decision_t d;
-    // Strap first, and it rewrites a record that disagrees.
-    sval_side_record_make(&rec, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST, 1);
-    sval_side_decide(SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_UNKNOWN, &d);
-    CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_STRAP && d.write && d.write_side == SVAL_SIDE_LEFT && d.write_source == SVAL_SIDE_SRC_STRAP);
-    // A record that agrees with the strap is left alone.
-    sval_side_record_make(&rec, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST, 1);
-    sval_side_decide(SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_UNKNOWN, &d);
-    CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_STRAP && !d.write);
-    // No strap: the record, and migration is not looked at.
+    // The record, and migration is not looked at.
     sval_side_record_make(&rec, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_FACTORY, 1);
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_LEFT, &d);
+    sval_side_decide(SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_LEFT, &d);
     CHECK(d.side == SVAL_SIDE_RIGHT && d.source == SVAL_SIDE_SRC_FACTORY && !d.write);
     // A cleared record: unknown, and no migration.
     sval_side_record_make(&rec, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE, 2);
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_LEFT, &d);
+    sval_side_decide(SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_LEFT, &d);
     CHECK(d.side == SVAL_SIDE_UNKNOWN && !d.write);
+    // A record an older build wrote from the thumb strap: a stored side like any other, kept as it is.
+    sval_side_record_make(&rec, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_STRAP, 3);
+    CHECK(sval_side_record_valid(&rec));
+    sval_side_decide(SVAL_SIDE_UNKNOWN, &rec, SVAL_SIDE_RIGHT, &d);
+    CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_STRAP && !d.write);
     // No record: migration, written down.
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, NULL, SVAL_SIDE_RIGHT, &d);
+    sval_side_decide(SVAL_SIDE_UNKNOWN, NULL, SVAL_SIDE_RIGHT, &d);
     CHECK(d.side == SVAL_SIDE_RIGHT && d.source == SVAL_SIDE_SRC_MIGRATED && d.write && d.write_side == SVAL_SIDE_RIGHT);
     // Nothing at all: unknown, and an UNKNOWN record so the next boot does not look again.
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, NULL, SVAL_SIDE_UNKNOWN, &d);
+    sval_side_decide(SVAL_SIDE_UNKNOWN, NULL, SVAL_SIDE_UNKNOWN, &d);
     CHECK(d.side == SVAL_SIDE_UNKNOWN && d.source == SVAL_SIDE_SRC_NONE && d.write && d.write_side == SVAL_SIDE_UNKNOWN);
-    // The strap's classes: only LEFT and RIGHT are sides.
-    CHECK(sval_side_from_strap(STRAP_LEFT) == SVAL_SIDE_LEFT);
-    CHECK(sval_side_from_strap(STRAP_RIGHT) == SVAL_SIDE_RIGHT);
-    CHECK(sval_side_from_strap(STRAP_DEFAULT) == SVAL_SIDE_UNKNOWN);
-    CHECK(sval_side_from_strap(STRAP_ANOMALY) == SVAL_SIDE_UNKNOWN);
-    CHECK(sval_side_from_strap(3) == SVAL_SIDE_UNKNOWN && sval_side_from_strap(0xFF) == SVAL_SIDE_UNKNOWN);
 }
 
 static void test_eeconfig(void) {
@@ -208,7 +203,7 @@ static void test_migration(void) {
         boot_either(STRAP_DEFAULT, 0xE2);
         CHECK(side_now == want);
         // Back to a per-hand image for the other side and forward again: the
-        // record wins (only a host write or a strap changes it).
+        // record wins (only a host write or a one-side build changes it).
         boot_per_hand(!left, 0x3333);
         boot_either(STRAP_DEFAULT, 0xE3);
         CHECK(side_now == want);
@@ -228,51 +223,64 @@ static void test_unknown(void) {
     boot_either(STRAP_DEFAULT, 0xE2);
     CHECK(side_now == SVAL_SIDE_UNKNOWN);
     // The host sets it.
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_FACTORY) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_FACTORY) == SVAL_SIDE_OK);
     side_write(SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_FACTORY);
     boot_either(STRAP_DEFAULT, 0xE2);
     CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_FACTORY);
     // Cleared: unknown again, through a build reset too.
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE) == SVAL_SIDE_OK);
     side_write(SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE);
     boot_either(STRAP_DEFAULT, 0xE3);
     CHECK(side_now == SVAL_SIDE_UNKNOWN && source_now == SVAL_SIDE_SRC_NONE);
 }
 
+// The thumb strap never picks the side: not over a record, not over a
+// migrated side, not on a board with nothing, and a strap record an older
+// build left stays as it was.
 static void test_strap(void) {
-    // A strap wins over the record and rewrites it, then the record follows.
     erase_all();
     side_write(SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST);
     boot_either(STRAP_LEFT, 0xE1);
-    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_STRAP);
-    bool                      wb;
-    const sval_side_record_t *n = sval_side_newest(&sector[0], &sector[1], &wb);
-    CHECK(n && n->side == SVAL_SIDE_LEFT && n->source == SVAL_SIDE_SRC_STRAP);
-    // The same thumb on a board that migrated another side: the strap wins.
+    CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_HOST);
+    CHECK(newest() && newest()->side == SVAL_SIDE_RIGHT && newest()->source == SVAL_SIDE_SRC_HOST && newest()->seq == 1);
+    // A board that migrated the right side, with a left thumb strap: still right.
     erase_all();
     boot_per_hand(false, 0x1111);
     boot_either(STRAP_LEFT, 0xE1);
-    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_STRAP);
-    // A right strap.
+    CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_MIGRATED);
+    // A right strap on a board with nothing: unknown, as without a strap.
     erase_all();
     boot_either(STRAP_RIGHT, 0xE1);
-    CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_STRAP);
-    // A thumb moved off: the record it left stays.
-    boot_either(STRAP_DEFAULT, 0xE1);
-    CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_STRAP);
+    CHECK(side_now == SVAL_SIDE_UNKNOWN && source_now == SVAL_SIDE_SRC_NONE);
+    CHECK(newest() && newest()->side == SVAL_SIDE_UNKNOWN);
+    // A strap record an older build wrote: read as the stored side, with any
+    // strap or none, and never rewritten.
+    erase_all();
+    side_write(SVAL_SIDE_LEFT, SVAL_SIDE_SRC_STRAP);
+    boot_either(STRAP_LEFT, 0xE1);
+    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_STRAP);
+    boot_either(STRAP_DEFAULT, 0xE2);
+    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_STRAP);
+    boot_either(STRAP_RIGHT, 0xE2);
+    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_STRAP);
+    CHECK(newest()->side == SVAL_SIDE_LEFT && newest()->source == SVAL_SIDE_SRC_STRAP && newest()->seq == 1);
+    // A host may change it: the strap no longer refuses the other side.
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
+    side_write(SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST);
+    boot_either(STRAP_LEFT, 0xE2);
+    CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_HOST);
 }
 
 static void test_host_check(void) {
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_FACTORY) == SVAL_SIDE_OK);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, 2, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_INVALID);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_MIGRATED) == SVAL_SIDE_INVALID); // only firmware migrates
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_STRAP) == SVAL_SIDE_INVALID);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_INVALID); // a clear has no source
-    // The strap wins: a host write that disagrees, or a clear, is refused.
-    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_STRAP);
-    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE) == SVAL_SIDE_STRAP);
-    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_FACTORY) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, 2, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_INVALID);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_MIGRATED) == SVAL_SIDE_INVALID); // only firmware migrates
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_STRAP) == SVAL_SIDE_INVALID);
+    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_INVALID); // a clear has no source
+    // Nothing refuses a side the thumb strap would have contradicted.
+    for (uint8_t s = SVAL_SIDE_LEFT; s <= SVAL_SIDE_RIGHT; s++)
+        CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, s, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
 }
 
 // One-side builds (SVAL_BUILD_SIDE): the left and right release files.
@@ -280,26 +288,23 @@ static void test_build_side(void) {
     sval_side_record_t   rec;
     sval_side_decision_t d;
     // The decision: the build's side over any record or migration, written when the record differs.
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, NULL, SVAL_SIDE_UNKNOWN, &d);
+    sval_side_decide(SVAL_SIDE_LEFT, NULL, SVAL_SIDE_UNKNOWN, &d);
     CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_BUILD && d.write && d.write_side == SVAL_SIDE_LEFT && d.write_source == SVAL_SIDE_SRC_BUILD);
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, NULL, SVAL_SIDE_RIGHT, &d); // a per-hand right build's byte is not looked at
+    sval_side_decide(SVAL_SIDE_LEFT, NULL, SVAL_SIDE_RIGHT, &d); // a per-hand right build's byte is not looked at
     CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_BUILD && d.write && d.write_side == SVAL_SIDE_LEFT);
     sval_side_record_make(&rec, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST, 4);
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, &rec, SVAL_SIDE_UNKNOWN, &d);
+    sval_side_decide(SVAL_SIDE_LEFT, &rec, SVAL_SIDE_UNKNOWN, &d);
     CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_BUILD && d.write && d.write_side == SVAL_SIDE_LEFT && d.write_source == SVAL_SIDE_SRC_BUILD);
     sval_side_record_make(&rec, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE, 4); // a half with no side: the case these files are for
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, &rec, SVAL_SIDE_UNKNOWN, &d);
+    sval_side_decide(SVAL_SIDE_RIGHT, &rec, SVAL_SIDE_UNKNOWN, &d);
     CHECK(d.side == SVAL_SIDE_RIGHT && d.source == SVAL_SIDE_SRC_BUILD && d.write && d.write_side == SVAL_SIDE_RIGHT);
     sval_side_record_make(&rec, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_MIGRATED, 4); // already that side: left alone
-    sval_side_decide(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, &rec, SVAL_SIDE_UNKNOWN, &d);
+    sval_side_decide(SVAL_SIDE_LEFT, &rec, SVAL_SIDE_UNKNOWN, &d);
     CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_BUILD && !d.write);
-    // A strap that agrees: the strap's, as on any build.
-    sval_side_decide(SVAL_SIDE_LEFT, SVAL_SIDE_LEFT, NULL, SVAL_SIDE_UNKNOWN, &d);
-    CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_STRAP && d.write && d.write_source == SVAL_SIDE_SRC_STRAP);
-    // A strap that disagrees: the strap wins over the build, and the record follows the strap.
-    sval_side_record_make(&rec, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_BUILD, 4);
-    sval_side_decide(SVAL_SIDE_RIGHT, SVAL_SIDE_LEFT, &rec, SVAL_SIDE_UNKNOWN, &d);
-    CHECK(d.side == SVAL_SIDE_RIGHT && d.source == SVAL_SIDE_SRC_STRAP && d.write && d.write_side == SVAL_SIDE_RIGHT && d.write_source == SVAL_SIDE_SRC_STRAP);
+    // A strap record for the other side: the build wins and rewrites it, as any other record.
+    sval_side_record_make(&rec, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_STRAP, 4);
+    sval_side_decide(SVAL_SIDE_LEFT, &rec, SVAL_SIDE_UNKNOWN, &d);
+    CHECK(d.side == SVAL_SIDE_LEFT && d.source == SVAL_SIDE_SRC_BUILD && d.write && d.write_side == SVAL_SIDE_LEFT && d.write_source == SVAL_SIDE_SRC_BUILD);
 
     // A BUILD record is a valid record (x4.2 on); a source past BUILD is not.
     sval_side_record_make(&rec, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_BUILD, 1);
@@ -308,14 +313,11 @@ static void test_build_side(void) {
     CHECK(!sval_side_record_valid(&rec));
 
     // Host writes on a one-side build: its own side only; the other side and a clear are refused.
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_BUILD);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_RIGHT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_FACTORY) == SVAL_SIDE_BUILD);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE) == SVAL_SIDE_BUILD);
-    CHECK(sval_side_host_check(SVAL_SIDE_UNKNOWN, SVAL_SIDE_LEFT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_BUILD) == SVAL_SIDE_INVALID); // only firmware writes BUILD
-    // With a strap the strap's rule comes first: the strap's side is the only one taken.
-    CHECK(sval_side_host_check(SVAL_SIDE_RIGHT, SVAL_SIDE_LEFT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_STRAP);
-    CHECK(sval_side_host_check(SVAL_SIDE_RIGHT, SVAL_SIDE_LEFT, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_OK);
+    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_RIGHT, SVAL_SIDE_SRC_HOST) == SVAL_SIDE_BUILD);
+    CHECK(sval_side_host_check(SVAL_SIDE_RIGHT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_FACTORY) == SVAL_SIDE_BUILD);
+    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_UNKNOWN, SVAL_SIDE_SRC_NONE) == SVAL_SIDE_BUILD);
+    CHECK(sval_side_host_check(SVAL_SIDE_LEFT, SVAL_SIDE_LEFT, SVAL_SIDE_SRC_BUILD) == SVAL_SIDE_INVALID); // only firmware writes BUILD
 
     // The board flows. A half with no side (a new board, or a cleared record)
     // gets the left file copied onto it: left from its first boot on, through
@@ -360,14 +362,14 @@ static void test_build_side(void) {
     CHECK(side_now == SVAL_SIDE_RIGHT && newest()->side == SVAL_SIDE_UNKNOWN);
     boot_build(STRAP_DEFAULT, SVAL_SIDE_RIGHT, 0xB1);
     CHECK(side_now == SVAL_SIDE_RIGHT && newest()->side == SVAL_SIDE_RIGHT);
-    // A strap that disagrees with the file: the strap's side, its record, and
-    // the next one-image build keeps the strap's side too.
+    // A strap that disagrees with the file: the file's side, its record, and
+    // the next one-image build keeps the file's side too.
     erase_all();
     boot_build(STRAP_RIGHT, SVAL_SIDE_LEFT, 0xB1);
-    CHECK(side_now == SVAL_SIDE_RIGHT && source_now == SVAL_SIDE_SRC_STRAP);
-    CHECK(newest()->side == SVAL_SIDE_RIGHT && newest()->source == SVAL_SIDE_SRC_STRAP);
+    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_BUILD);
+    CHECK(newest()->side == SVAL_SIDE_LEFT && newest()->source == SVAL_SIDE_SRC_BUILD);
     boot_either(STRAP_RIGHT, 0xE2);
-    CHECK(side_now == SVAL_SIDE_RIGHT);
+    CHECK(side_now == SVAL_SIDE_LEFT && source_now == SVAL_SIDE_SRC_BUILD);
 }
 
 static void test_pair(void) {

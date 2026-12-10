@@ -9,11 +9,9 @@
 // written into the EEPROM handedness byte on every boot). An either build runs
 // the same image on both halves and decides the side at boot, in this order:
 //
-//   1. The thumb strap (svalboard.c): a left thumb with R7 to GND, or a right
-//      thumb with R7 to the thumb row. A strap always wins, and the stored
-//      record is rewritten to match it (source STRAP).
-//   2. The build's side, in a one-side build (SVAL_BUILD_SIDE, below).
-//   3. The stored side record, below.
+//   1. The build's side, in a one-side build (SVAL_BUILD_SIDE, below).
+//   2. The stored side record, below.
+//   3. The side a per-hand build left, on the first boot with no record (below).
 //   4. Unknown. The board enumerates and answers raw HID, but types nothing
 //      (side.c); a host sets the side with Sval 0x33 (docs/protocol.md).
 //
@@ -23,7 +21,10 @@
 // changes, UF2 copies and in-firmware updates never touch them; only a
 // whole-chip erase does. The two sectors hold alternating copies with a
 // sequence number and a CRC, so a power cut during a write leaves the older
-// copy. Only an explicit host write or a thumb strap changes the record.
+// copy. Only an explicit host write or a one-side build changes the record.
+// The thumb's handedness read at boot (svalboard.c) plays no part: it is a
+// diagnostic only. A record an older build wrote from it (source STRAP) is
+// read like any other stored side.
 //
 // The first boot of an either build on a board with no record at all adopts
 // the side the per-hand firmware left in the EEPROM handedness byte (source
@@ -35,12 +36,11 @@
 // either build with a side of its own: copying the file onto a half sets that
 // half's side with no host software. Every boot runs as the build's side and,
 // when the record says anything else, rewrites it (source BUILD), so a later
-// one-image update keeps the side. A thumb strap still wins over the build:
-// the half runs as the strap's side, keeps the strap's record, and Sval 0x33
-// GET reports the conflict. While a one-side build runs, a host may not set or
-// clear the other side (status BUILD): the file owns the side. The release
-// publishes these as plain UF2 files for one half, never as pair UF2s, and the
-// boot relay never sends a one-side image to the other half (update_pair.c).
+// one-image update keeps the side. While a one-side build runs, a host may
+// not set or clear the other side (status BUILD): the file owns the side. The
+// release publishes these as plain UF2 files for one half, never as pair UF2s,
+// and the boot relay never sends a one-side image to the other half
+// (update_pair.c).
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -58,11 +58,11 @@
 
 // Where a side came from.
 enum sval_side_source {
-    SVAL_SIDE_SRC_NONE     = 0, // nothing: no strap, no record, nothing to migrate
+    SVAL_SIDE_SRC_NONE     = 0, // nothing: no record, nothing to migrate
     SVAL_SIDE_SRC_FACTORY  = 1, // a host write from the factory tool
     SVAL_SIDE_SRC_HOST     = 2, // a host write from Keybard
     SVAL_SIDE_SRC_MIGRATED = 3, // adopted from the EEPROM handedness byte a per-hand build left
-    SVAL_SIDE_SRC_STRAP    = 4, // the thumb strap
+    SVAL_SIDE_SRC_STRAP    = 4, // the thumb strap, in older builds; no longer written, still read as a stored side
     SVAL_SIDE_SRC_BUILD    = 5, // a one-side build (SVAL_BUILD_SIDE). Firmware before x4.2 reads such a record as damaged
 };
 
@@ -101,8 +101,6 @@ void     sval_side_record_make(sval_side_record_t *r, uint8_t side, uint8_t sour
 const sval_side_record_t *sval_side_newest(const sval_side_record_t *a, const sval_side_record_t *b, bool *write_b);
 // The side a per-hand build left in the EEPROM, or SVAL_SIDE_UNKNOWN.
 uint8_t sval_side_from_eeconfig(uint16_t magic, uint8_t handedness);
-// The strap's side (enum sval_thumb_hand), or SVAL_SIDE_UNKNOWN.
-uint8_t sval_side_from_strap(uint8_t strap_class);
 
 typedef struct {
     uint8_t side;   // the side this boot runs as
@@ -110,10 +108,10 @@ typedef struct {
     bool    write;  // a record must be written: write_side, write_source
     uint8_t write_side, write_source;
 } sval_side_decision_t;
-// Boot-time priority: strap, the build's side (build_side: SVAL_SIDE_UNKNOWN in
-// the either builds), record (NULL: no valid copy), then migration (migrated:
+// Boot-time priority: the build's side (build_side: SVAL_SIDE_UNKNOWN in the
+// either builds), record (NULL: no valid copy), then migration (migrated:
 // sval_side_from_eeconfig, only looked at when there is no record and no build side).
-void sval_side_decide(uint8_t strap_side, uint8_t build_side, const sval_side_record_t *rec, uint8_t migrated, sval_side_decision_t *d);
+void sval_side_decide(uint8_t build_side, const sval_side_record_t *rec, uint8_t migrated, sval_side_decision_t *d);
 
 // Host write status (Sval 0x33).
 enum sval_side_status {
@@ -121,7 +119,7 @@ enum sval_side_status {
     SVAL_SIDE_INVALID       = 1, // bad side, source or target
     SVAL_SIDE_UNAVAILABLE   = 2, // the flash is not 16 MB: there is nowhere to keep it
     SVAL_SIDE_WRITE_FAILED  = 3,
-    SVAL_SIDE_STRAP         = 4, // the thumb strap says the other side; the strap wins
+    SVAL_SIDE_STRAP         = 4, // older builds: the thumb strap said the other side. No longer sent
     SVAL_SIDE_NOT_CONNECTED = 5, // the other half is not connected
     SVAL_SIDE_NO_ANSWER     = 6, // the other half did not answer (older firmware, or the link failed)
     // 7: the other half took the write (side.c, SIDE_ACCEPTED)
@@ -129,7 +127,7 @@ enum sval_side_status {
     SVAL_SIDE_BUSY          = 9, // a firmware update is running (or the split link is paused for one): try again after it
 };
 // Whether a host may write side (SVAL_SIDE_LEFT/RIGHT, or UNKNOWN to clear) with source.
-uint8_t sval_side_host_check(uint8_t strap_side, uint8_t build_side, uint8_t side, uint8_t source);
+uint8_t sval_side_host_check(uint8_t build_side, uint8_t side, uint8_t source);
 
 // This build's own side: SVAL_SIDE_LEFT/RIGHT in a one-side build, else UNKNOWN.
 #if defined(SVAL_BUILD_SIDE)
@@ -151,7 +149,7 @@ enum sval_side_pair {
 uint8_t sval_side_pair(uint8_t mine, bool other_connected, bool other_reported, uint8_t other);
 
 #ifndef SVAL_SIDE_HOST_TEST
-void    sval_side_init(void); // keyboard_pre_init_kb: after identity_init() and the strap probe, before build_reset_pre_init()
+void    sval_side_init(void); // keyboard_pre_init_kb: after identity_init(), before build_reset_pre_init()
 uint8_t sval_side(void);      // SVAL_SIDE_*, for this boot
 uint8_t sval_side_source(void);
 bool    sval_side_known(void);
