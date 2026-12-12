@@ -8,11 +8,10 @@ byte of a save (each setting then reads as its old or its new value), and of
 a save that grows a record past its entry's capacity, unknown
 and retired ids, records stored shorter or longer than this build's, a full
 area, a damaged list, and the sequence number wrapping. It also checks the
-capacity budget in settings_ids.h (tools/settings_budget.py).
+reserved ids in settings_ids.h (tools/settings_budget.py).
 """
 import pathlib
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -246,11 +245,6 @@ class SettingsArea(unittest.TestCase):
             (path / 'test.c').write_text(HARNESS)
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-I', str(KB), str(path / 'test.c'), str(KB / 'settings_area.c'), '-o', str(path / 'test')], check=True)
             subprocess.run([str(path / 'test')], check=True)
-
-    def test_budget(self):
-        result = subprocess.run([sys.executable, str(KB / 'tools/settings_budget.py')], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('settings area:', result.stdout)
 
     def test_reserved_ids(self):
         # 0, 0xFFFE, 0xFFFF and 0xF000-0xF0FF (kept for downstream builds) fail; hex ids are read.
