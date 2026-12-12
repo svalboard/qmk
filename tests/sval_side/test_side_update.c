@@ -103,12 +103,14 @@ bool identity_side_record_write(uint32_t sector, const void *data, uint32_t len)
     return true;
 }
 // The other half's end of the relayed write: its sval_side_rpc() answer.
-static uint8_t other_status = 7; // SIDE_ACCEPTED
+static uint8_t other_status  = 7; // SIDE_ACCEPTED
+static bool    other_answers = true;
 bool           transaction_rpc_exec(int id, uint8_t in_len, const void *in, uint8_t out_len, void *out) {
     (void)id;
     (void)in_len;
     (void)in;
     rpcs++;
+    if (!other_answers) return false;
     uint8_t rsp[2] = {SVAL_SIDE_RPC_OP, other_status};
     memcpy(out, rsp, out_len < 2 ? out_len : 2);
     return true;
@@ -252,6 +254,13 @@ static void test_link_light(void) {
     CHECK(link_stops == 0); // no restart asked
     CHECK(side_set(1, SVAL_SIDE_LEFT, 1) == 7);
     CHECK(link_stops == 1);
+    // No answer: the write may have been taken, so the light is held off.
+    other_answers = false;
+    CHECK(side_set(1, SVAL_SIDE_LEFT, 1) == SVAL_SIDE_NO_ANSWER);
+    CHECK(link_stops == 2);
+    CHECK(side_set(1, SVAL_SIDE_LEFT, 0) == SVAL_SIDE_NO_ANSWER);
+    CHECK(link_stops == 2);
+    other_answers = true;
 }
 
 // The other half connected with no side (protocol.md, Side): the half with USB

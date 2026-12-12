@@ -332,6 +332,23 @@ TEST_F(SvalLeader, EmptyEntryWithNoOutputIsSkipped) {
     VERIFY_AND_CLEAR(driver);
 }
 
+// An entry with no output is skipped: it does not hide a later entry with
+// the same sequence.
+TEST_F(SvalLeader, EntryWithNoOutputIsSkipped) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       a    = KeymapKey(0, 1, 0, KC_A);
+    set_keymap({lead, a});
+    set(0, {KC_A}, KC_NO);
+    set(1, {KC_A}, KC_X);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_X});
+    tap_key(a);
+    VERIFY_AND_CLEAR(driver);
+}
+
 // With two fallbacks the first counts, as Keybard shows it.
 TEST_F(SvalLeader, TwoFallbacksFirstWins) {
     TestDriver driver;

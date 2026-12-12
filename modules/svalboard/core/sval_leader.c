@@ -190,14 +190,17 @@ static bool find_sequence(uint16_t keycode, keyrecord_t *record) {
             continue;
         }
 
-        // The sequence ends at its first 0 word.
+        // An entry with no output does nothing (a half-made entry), so it
+        // never hides a later one or the fallback.
+        if (entry->output == KC_NO) {
+            continue;
+        }
+
+        // The sequence ends at its first 0 word. Only an entry with all five
+        // words 0 is the fallback: a gap entry ({0, B}) is skipped.
         const uint8_t len = entry_length(entry);
-        if (len == 0) {
-            // Only an entry with all five words 0 and an output is the
-            // fallback. A gap entry ({0, B}) or one with no output is skipped.
-            if (!entry_is_empty(entry) || entry->output == KC_NO) {
-                continue;
-            }
+        if (len == 0 && !entry_is_empty(entry)) {
+            continue;
         }
         if (leader.num_seq > len || memcmp(leader.seq, entry->sequence, sizeof(uint16_t) * leader.num_seq)) {
             continue;
