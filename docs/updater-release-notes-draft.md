@@ -61,14 +61,12 @@ in bootloader mode; then copy its `.uf2` again as above.
 ### Files
 
 - `*_left_*.uf2`, `*_right_*.uf2`: firmware for each half, for copying by hand.
-- `*.svup`: the same firmware, packaged for Keybard's updater. You don't need
-  to download these.
 
 ---
 
 Notes for whoever publishes this (delete before publishing):
 
-- Check the release's `.uf2` and `.svup` names against the list above before
+- Check the release's `.uf2` names against the list above before
   posting.
 - Settings reset on every new build (D39); the install steps say so. Keep
   that line until Keybard saves and restores the layout around flashing.
