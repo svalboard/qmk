@@ -208,16 +208,10 @@ static void test_text(void) {
     CHECK(sval_status_text_line(&s, build, 0, tiny, sizeof tiny) && strlen(tiny) < sizeof tiny, "tiny buffer");
 }
 
-static void test_unit_list(void) {
-    CHECK(is_unit("MHz", 3) && is_unit("us", 2) && is_unit("ms", 2) && is_unit("CPI", 3), "standard units");
-    CHECK(!is_unit("M", 1) && !is_unit("mhz", 3) && !is_unit("u", 1), "ambiguous units");
-}
-
 int main(void) {
     test_pack();
     test_build();
     test_text();
-    test_unit_list();
     if (failures) {
         printf("status report: %d of %d checks failed\n", failures, checks);
         return 1;

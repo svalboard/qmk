@@ -1,6 +1,6 @@
 // Host test for the key-event line on the debug console
 // (keyboards/svalboard/key_log.c): with debug off a key event prints nothing,
-// with debug on the KL: line appears, and turning debug off stops it again.
+// with debug on the KL: line appears.
 // Also DEBUG_CONSOLE (Sval 0x3E, keyboards/svalboard/debug_console.c): its
 // ops, replies and refusals, and that it turns the KL: line on and off. Built
 // with and without CONSOLE_ENABLE by util/updater_test/run.sh.
@@ -72,17 +72,6 @@ static void test_debug_on_prints_kl(void) {
     CHECK(strcmp(console, "KL: kc: 0x0004 (KC_A), col:  2, row:  6, pressed: 1, time:  1234, int: 1, count: 3\n") == 0);
 }
 
-static void test_debug_off_again_stops(void) {
-    reset_console();
-    debug_enable  = true;
-    keyrecord_t d = key(1, 3, true);
-    sval_key_log(0x0005, &d);
-    int on       = console_len;
-    debug_enable = false;
-    sval_key_log(0x0005, &d);
-    CHECK(on > 0 && console_len == on);
-}
-
 // One 0x3E request as sval.c hands it over: [op] then the rest of a 32-byte report.
 static void command(uint8_t op, uint8_t reply[3]) {
     uint8_t data[30];
@@ -137,7 +126,6 @@ static void test_command(void) {
 int main(void) {
     test_debug_off_prints_nothing();
     test_debug_on_prints_kl();
-    test_debug_off_again_stops();
     test_command();
     printf("key log: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

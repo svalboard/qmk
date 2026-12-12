@@ -48,13 +48,6 @@ int main(void) {
     uint8_t               buf[EP];
     size_t                got;
 
-    // The old byte-stream read joins the two packets: the misframing this fixes.
-    setup(&q);
-    post(&q, 0x11, 32);
-    post(&q, 0x22, 64);
-    CHECK(ibqReadTimeout(&q, buf, EP, TIME_IMMEDIATE) == EP, "byte read fills one report");
-    CHECK(buf[31] == 0x11 && buf[32] == 0xDD, "byte read joins packets (expected, shows the bug)");
-
     // One packet per take: the short one comes out alone, then the full one intact.
     setup(&q);
     post(&q, 0x11, 32);

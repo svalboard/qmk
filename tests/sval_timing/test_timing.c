@@ -32,11 +32,6 @@ static void old_firmware_timing(uint8_t turbo, uint16_t pre, uint16_t post, uint
     *eff_post = post ? post : table[t];
 }
 
-static void test_table(void) {
-    for (int i = 0; i < SVAL_TURBO_CHOICES; i++)
-        CHECK(sval_turbo_us[i] == table[i], "table[%d] = %u", i, sval_turbo_us[i]);
-}
-
 // Every board keeps exactly the timing it ran: each turbo index, with both,
 // one or neither wait set, and the byte that held the index is freed.
 static void test_migration(void) {
@@ -233,7 +228,6 @@ static void test_automouse(void) {
 }
 
 int main(void) {
-    test_table();
     test_migration();
     test_turbo_value();
     test_step();

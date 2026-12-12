@@ -49,7 +49,6 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     fw = rv.parse_version_file((ROOT / rv.VERSION_FILE).read_text(), rv.VERSION_FILE)
     check(1 <= fw <= rv.MAX_FW, f"committed fw_version {fw}")
-    check(not hasattr(rv, "mu"), "release_version.py has no key checks")
 
     # vLaunch and vLaunch2 were published under the old names; their numbers still count
     history = [("vLaunch", False, False, "2026-10-07T04:37:07Z"), ("vLaunch2", False, False, "2026-10-08T20:20:35Z"), ("vRC2", False, True, "2026-10-09T00:00:00Z"), ("vDraft", True, False, "")]

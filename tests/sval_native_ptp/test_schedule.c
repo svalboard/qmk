@@ -9,10 +9,8 @@
 // starts again when comms end) is kept as the pessimistic case. The pointing task only gets a chance once per 1 ms tick, a
 // little after it (loop jitter), and never while a read is still running.
 //
-// First the old schedule (poll timer restarted at the start of each read, on
-// the 1 ms timer) is run to show the model reproduces the measured lock-step:
-// every read waiting ~6 ms. Then the new schedule must keep the chip's rate
-// while waiting little, recover from timeouts without back-to-back reads,
+// The schedule must keep the chip's rate while waiting little, recover from
+// timeouts without back-to-back reads,
 // back off a dead pad to about a second, survive the 32-bit microsecond clock
 // wrapping and a long gap between calls, and keep the rate with the main loop
 // measured on the real-scan build (a pass every ~2.1 ms).
@@ -98,28 +96,7 @@ static void add(stats_t *st, uint32_t s, uint32_t e, uint32_t took, bool late, u
     st->last_end = e;
 }
 
-// The old wrapper: timer_elapsed(azo_timer) >= interval on the ms timer,
-// azo_timer = timer_read() at the start of the read.
-static stats_t run_old(chip_t c, uint32_t base, unsigned n) {
-    stats_t  st = {0};
-    uint32_t t = base, last_ms = 0;
-    bool     first = true;
-    for (unsigned i = 0; i < n;) {
-        t           = next_chance(t + 1, base);
-        uint32_t ms = (t - base) / 1000;
-        if (!first && ms - last_ms < c.period / 1000) continue;
-        first   = false;
-        last_ms = ms;
-        bool     late;
-        uint32_t took, e = chip_read(&c, t, 0, false, &late, &took);
-        if (i >= 50) add(&st, t, e, took, late, c.xfer);
-        t = e;
-        i++;
-    }
-    return st;
-}
-
-// The new wrapper. fail_from..fail_to: reads that time out.
+// The wrapper. fail_from..fail_to: reads that time out.
 static stats_t run_new(chip_t c, uint32_t base, unsigned n, unsigned skip, unsigned fail_from, unsigned fail_to, pad_sched_t *out) {
     pad_sched_t s;
     pad_sched_init(&s);
@@ -158,16 +135,10 @@ int main(void) {
     const uint32_t P = 8000, X = 1250; // 400 kHz, 45-byte read
     chip_t         chip = {.period = P, .xfer = X, .window = 3700};
 
-    // The model reproduces the measured lock-step with the old schedule.
-    stats_t old = run_old(chip, 0, 2000);
-    printf("old schedule:  %.1f Hz, read avg %.2f ms max %.2f ms, late %u\n", rate_hz(&old), avg_ms(&old), old.took_max / 1000.0, old.late);
-    assert(avg_ms(&old) > 3.0); // every read waits (5.9 ms measured on the board)
-    assert(rate_hz(&old) > 124 && rate_hz(&old) < 126);
-
-    // New schedule, the chip's own rate kept, little waiting.
+    // The chip's own rate kept, little waiting.
     pad_sched_t s;
     stats_t     st = run_new(chip, 0, 2000, 50, ~0u, ~0u, &s);
-    printf("new schedule:  %.1f Hz, read avg %.2f ms max %.2f ms, late %u of %u, lead %d us, xfer %u us\n", rate_hz(&st), avg_ms(&st), st.took_max / 1000.0, st.late, st.reads, (int)s.lead, s.xfer[0]);
+    printf("schedule:      %.1f Hz, read avg %.2f ms max %.2f ms, late %u of %u, lead %d us, xfer %u us\n", rate_hz(&st), avg_ms(&st), st.took_max / 1000.0, st.late, st.reads, (int)s.lead, s.xfer[0]);
     assert(st.late > st.reads / 2); // most reads land just after the window opens
     assert(avg_ms(&st) < 2.2);
     assert(rate_hz(&st) > 122 && rate_hz(&st) < 126);
@@ -238,8 +209,7 @@ int main(void) {
     chip_t cr        = chip;
     cr.restart_model = true;
     stats_t r        = run_new(cr, 0, 2000, 50, ~0u, ~0u, NULL);
-    stats_t ro       = run_old(cr, 0, 2000);
-    printf("restart model: new %.1f Hz avg %.2f ms, old %.1f Hz avg %.2f ms\n", rate_hz(&r), avg_ms(&r), rate_hz(&ro), avg_ms(&ro));
+    printf("restart model: %.1f Hz avg %.2f ms\n", rate_hz(&r), avg_ms(&r));
     assert(avg_ms(&r) < 2.2);
 
     // Rate under the restart model: the chip's next window opens a period
@@ -302,7 +272,7 @@ int main(void) {
             assert(vs.xfer[k] >= base10.xfer + k * sized.per_slot && vs.xfer[k] <= base10.xfer + k * sized.per_slot + 300);
     }
 
-    puts("pad schedule: old lock-step reproduced; new keeps the chip rate with short reads from any phase, "
+    puts("pad schedule: keeps the chip rate with short reads from any phase, "
          "backs off a dead pad to ~1 s, survives the clock wrap and long gaps, reaches the restart-model rate, keeps the rate with a 2.1 ms loop, 10-byte reads and reads sized to the contacts");
     return 0;
 }

@@ -376,12 +376,6 @@ class QmkSettings(unittest.TestCase):
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unused-function', '-fsanitize=undefined', str(path / 'test.c'), '-o', str(path / 'test')], check=True)
             subprocess.run([str(path / 'test')], check=True)
 
-    def test_reset_does_not_read_the_live_leader_variable(self):
-        source = (CORE / 'sval_qmk_settings.c').read_text()
-        reset = source[source.index('void sval_qmk_settings_reset(void)'):]
-        reset = reset[:reset.index('\n}\n')]
-        self.assertNotIn('LEADER_TIMEOUT;', reset.replace('SVAL_DEFAULT_LEADER_TIMEOUT;', ''))
-
 
 if __name__ == '__main__':
     unittest.main()

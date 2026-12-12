@@ -236,7 +236,6 @@ def main():
     check(mu.crc32_mpeg2(bytes(252)) == 0x7065399A and not mu.boot2_valid(bytes(256)), "zero page 7065399a, invalid")
     check(mu.crc32_mpeg2(b"\xff" * 252) == 0x0B8FD31A and not mu.boot2_valid(b"\xff" * 256), "erased page 0b8fd31a, invalid")
     check((mu.MANIFEST_VERSION, mu.UPDATER_PROTO, mu.MANIFEST_BYTES) == (2, 4, 108), "format 2, protocol 4: a 108-byte manifest")
-    check(not any(hasattr(mu, n) for n in ("sign", "verify", "SIG_BYTES", "release_keys", "TEST_KEY_FILE")), "make_update.py has no signing left")
 
     # ---- a good build --------------------------------------------------------------------
     img = image(0x1800)
@@ -255,9 +254,7 @@ def main():
     data = p.read_bytes()
     # A .svup is the manifest, then the image: nothing between them.
     check(len(data) == 108 + len(img) and data[108:] == img, ".svup = 108-byte manifest + image")
-    parsed = mu.parse_svup(data)
-    check(len(parsed) == 2, "parse_svup returns (manifest, image)")
-    manifest, body = parsed
+    manifest, body = mu.parse_svup(data)
     f = mu.parse_manifest(manifest)
     check(body == img and manifest == data[:108], "image bytes are the UF2 payload")
     check(f["magic"] == 0x50555653 and manifest[:4] == b"SVUP", "magic")
@@ -347,12 +344,6 @@ def main():
     refuse("no side", None, "--version-string", "x", needle="--kb")
     refuse("--expect-* without --release", None, *common, "--expect-version", "x", needle="--release")
     refuse("a bad image for release", uf2(image(0x1800, sp=0)), *common, "--release", "--keymap", "sval", "--unsafe-allow-bad-image", needle="never --release")
-    for gone in (("--key", "x"), ("--key-id", "1"), ("--signer", "pure"), ("--genkey", "x"), ("--print-public",)):
-        rc, text = run(good, "-o", tmp / "gone.svup", *common, *gone)
-        check(rc != 0 and "unrecognized arguments" in text, f"{gone[0]} is gone: {text.strip()[-80:]}")
-    for gone in ("sign", "unsigned"):
-        rc, text = run(gone, "--image", "x")
-        check(rc != 0, f"the '{gone}' subcommand is gone: {text.strip()[-80:]}")
     # The escape hatch for rejection tests: the device must still refuse these.
     bad = tmp / "bad_sp.uf2"
     bad.write_bytes(uf2(image(0x1800, sp=0x30000000)))

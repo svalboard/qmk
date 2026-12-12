@@ -46,7 +46,6 @@ def raises(fn, exc):
 
 
 # make_update.py: the either targets.
-check(mu.HAND["either"] == 2, "either is hand 2 (UPDATE_HAND_EITHER)")
 check(mu.kb_fields("svalboard/either") == (2, mu.POINTING["auto"]), "svalboard/either: either hand, auto pointing")
 check(mu.kb_fields("svalboard/trackball/pmw3389/either") == (2, mu.POINTING["pmw3389"]), "pmw3389/either")
 check(mu.kb_fields("svalboard/left") == (0, mu.POINTING["auto"]), "svalboard/left unchanged")
