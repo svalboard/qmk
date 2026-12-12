@@ -1,5 +1,5 @@
 // One firmware for every pointing module. At boot the trackball is looked for first (most
-// boards have one): a PMW3360 or PMW3389 that answers starts right away. Then the trackpad,
+// boards have one): a PMW3360, PMW3389 or PMW3610 that answers starts right away. Then the trackpad,
 // with its own driver over the I2C hardware, as the trackpad-only build does; the
 // bit-banged I2C probe missed it. Otherwise nothing runs until svalboard.c's search
 // (pointing_detect.h, first ~1.5 s after boot, then up to 30 s while nothing is found:
@@ -16,7 +16,7 @@ static const sval_pointer_driver_t *failed      = NULL; // answered the search, 
 static uint16_t                     pending_cpi = 0;
 
 void sval_pointer_select(const sval_probe_result_t *found) {
-    static const sval_pointer_driver_t *const drivers[] = {&sval_driver_pmw3360, &sval_driver_pmw3389, &sval_driver_azoteq, &sval_driver_trackpoint};
+    static const sval_pointer_driver_t *const drivers[] = {&sval_driver_pmw3360, &sval_driver_pmw3389, &sval_driver_pmw3610, &sval_driver_azoteq, &sval_driver_trackpoint};
     if (driver) return;
     for (uint8_t i = 0; i < ARRAY_SIZE(drivers); i++) {
         if (drivers[i]->sensor != found->detected) continue;
@@ -64,7 +64,7 @@ bool pointing_device_driver_init(void) {
     // The trackball first. A silent sensor gets the power-up reset (pointing_detect.c), and
     // the 1.5 s search finds it.
     sval_probe_result_t ball = sval_probe_bus(SVAL_BUS_SPI, true);
-    if (ball.detected == SVAL_SENSOR_PMW3360 || ball.detected == SVAL_SENSOR_PMW3389) {
+    if (ball.detected == SVAL_SENSOR_PMW3360 || ball.detected == SVAL_SENSOR_PMW3389 || ball.detected == SVAL_SENSOR_PMW3610) {
         sval_pointer_select(&ball);
         if (driver) return true;
     }
@@ -106,6 +106,10 @@ void sval_pointer_rest_apply(void) {
 void sval_pointer_status(sval_idle_status_t *st) {
     if (driver && driver->status) driver->status(st);
     else st->sensor_present = 0;
+}
+
+void sval_pointer_regs(uint8_t *out, uint8_t len) {
+    if (driver && driver->regs) driver->regs(out, len);
 }
 
 void recalibrate_pointer(void) {

@@ -114,6 +114,7 @@ enum sval_pointer_sensor {
     SVAL_SENSOR_UNKNOWN     = 4, // detected only: the trackball bus answered with another device's ID pair (Inverse_Product_ID = ~Product_ID)
     SVAL_SENSOR_AZOTEQ      = 5, // trackpad (IQS5xx)
     SVAL_SENSOR_TRACKPOINT  = 6, // TrackPoint (PS/2)
+    SVAL_SENSOR_PMW3610     = 7, // trackball, three-wire SPI (pmw3610.h; auto builds only)
 };
 #define SVAL_POINTER_REPORTED 0x01     // this block holds a report
 #define SVAL_POINTER_LEFT 0x02         // the half is the left half (EE_HANDS)
@@ -265,6 +266,9 @@ typedef struct {
 } sval_idle_status_t;
 void sval_idle_status(sval_idle_status_t *st);
 void sval_pointer_status(sval_idle_status_t *st); // weak: fills the sensor_* fields
+// Scan Lab op 0x13: a live register snapshot from the running pointing driver (only the
+// PMW3610 fills it for now); weak: leaves out as it is (zeroed by the caller).
+void sval_pointer_regs(uint8_t *out, uint8_t len);
 
 // Deep-idle clock and nap control (power.c).
 void     sval_clock_low(void);  // clk_sys/clk_peri from the USB PLL at 48 MHz, system PLL off, PIO dividers rescaled

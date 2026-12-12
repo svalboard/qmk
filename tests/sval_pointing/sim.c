@@ -73,6 +73,56 @@ static void pmw_update(void) {
     pmw.sck = sck;
 }
 
+/* ---- PMW3610 on three-wire SPI: CS GP25, SCK GP26, SDIO GP27 (MOSI's pin); GP24 unused ---- */
+static struct {
+    bool    on;
+    bool    sel, sck;
+    int     bits;
+    uint8_t addr, out, wdata;
+    bool    reading, writing;
+    bool    stuck; // answers 0x00 until it gets Power_Up_Reset (0x5A)
+    int     resets, writes;
+} p3610;
+static void p3610_update(void) {
+    if (!p3610.on) return;
+    bool sel = !line(GP25), sck = line(GP26);
+    if (sel && !p3610.sel) {
+        p3610.bits    = 0;
+        p3610.addr    = 0;
+        p3610.reading = false;
+        p3610.writing = false;
+    }
+    if (!sel) dev_drive[GP27] = -1;
+    if (sel && sck && !p3610.sck && p3610.writing) {
+        p3610.wdata = (p3610.wdata << 1) | line(GP27);
+        if (++p3610.bits == 8) {
+            p3610.writes++;
+            if ((p3610.addr & 0x7F) == 0x3A && p3610.wdata == 0x5A) {
+                p3610.stuck = false;
+                p3610.resets++;
+            }
+            p3610.writing = false;
+            p3610.bits    = 9;
+        }
+    } else if (sel && sck && !p3610.sck && !p3610.reading && p3610.bits < 8) {
+        p3610.addr = (p3610.addr << 1) | line(GP27);
+        if (++p3610.bits == 8) {
+            p3610.bits = 0;
+            if (p3610.addr & 0x80) {
+                p3610.writing = true;
+                p3610.wdata   = 0;
+            } else {
+                p3610.reading = true;
+                p3610.out     = p3610.stuck ? 0x00 : (p3610.addr & 0x7F) == 0x00 ? 0x3E : (p3610.addr & 0x7F) == 0x3F ? 0xC1 : 0x55;
+            }
+        }
+    } else if (sel && !sck && p3610.sck && p3610.reading && p3610.bits < 8) { // falling edge: it drives SDIO
+        dev_drive[GP27] = (p3610.out >> (7 - p3610.bits++)) & 1;
+    }
+    p3610.sel = sel;
+    p3610.sck = sck;
+}
+
 /* ---- IQS5xx on I2C: SDA GP16, SCL GP17, address 0x74, clock stretching ---- */
 enum { I_IDLE, I_ADDR, I_WRITE, I_READ };
 static struct {
@@ -293,9 +343,12 @@ static void ps2_tick(void) {
 }
 
 /* ---- HAL ---- */
+static int  contention; // times the host drove a data line a sensor was driving
 static void update(void) {
     pmw_update();
+    p3610_update();
     azo_update();
+    if ((dev_drive[GP27] >= 0 && host[GP27] != H_RELEASED) || (dev_drive[GP24] >= 0 && host[GP24] != H_RELEASED)) contention++;
 }
 void pin_release(pin_t p) {
     host[p] = H_RELEASED;
@@ -339,6 +392,8 @@ static void reset(void) {
     for (int i = 0; i < 32; i++)
         dev_drive[i] = -1;
     memset(&pmw, 0, sizeof(pmw));
+    memset(&p3610, 0, sizeof(p3610));
+    contention = 0;
     memset(&azo, 0, sizeof(azo));
     memset(&ps2, 0, sizeof(ps2));
     ps2.clock_low_since = -1;
@@ -590,7 +645,62 @@ static void other_device_not_reset(void) {
     all_released();
 }
 
+// A PMW3610 (three-wire: SDIO on MOSI's pin) is found by its pair after the four-wire reads
+// come back 0xFF, without a reset or any write, and the probe never drives SDIO while the
+// sensor does: the four-wire read releases MOSI before the data byte.
+static void pmw3610_found(void) {
+    reset();
+    p3610.on              = true;
+    sval_probe_result_t r = sval_probe_pointers(0);
+    CHECK(r.detected == SVAL_SENSOR_PMW3610 && r.id0 == 0x3E && r.id1 == 0xC1);
+    CHECK(contention == 0);
+    CHECK(p3610.writes == 0 && p3610.resets == 0);
+    CHECK(other_bus_driven == 0 && now_us < 2000);
+    all_released();
+    reset();
+    p3610.on = true;
+    r        = sval_probe_bus(SVAL_BUS_SPI, false);
+    CHECK(r.detected == SVAL_SENSOR_PMW3610 && contention == 0 && p3610.writes == 0);
+    all_released();
+}
+
+// A PMW3610 left stuck (0x00) gets the shared power-up reset (0x5A to 0x3A, the same
+// register on both families) and is found by the next search.
+static void pmw3610_stuck(void) {
+    reset();
+    p3610.on    = true;
+    p3610.stuck = true;
+    CHECK(sval_probe_bus(SVAL_BUS_SPI, false).detected == SVAL_SENSOR_NO_RESPONSE);
+    CHECK(p3610.resets == 1 && contention == 0);
+    CHECK(sval_probe_bus(SVAL_BUS_SPI, false).detected == SVAL_SENSOR_PMW3610);
+    CHECK(p3610.resets == 1 && contention == 0);
+    all_released();
+}
+
+// The PMW33xx probe never drives a line its sensor drives either, and a PMW3389 is found by
+// the four-wire read before any three-wire read happens.
+static void pmw33xx_no_contention(void) {
+    reset();
+    pmw.on  = true;
+    pmw.pid = 0x47;
+    pmw.inv = 0xB8;
+    CHECK(sval_probe_bus(SVAL_BUS_SPI, false).detected == SVAL_SENSOR_PMW3389);
+    CHECK(contention == 0 && pmw.resets == 0);
+    // A stuck PMW3389 sees the three-wire reads as two more ordinary reads, then the reset.
+    reset();
+    pmw.on    = true;
+    pmw.pid   = 0x47;
+    pmw.inv   = 0xB8;
+    pmw.stuck = true;
+    CHECK(sval_probe_bus(SVAL_BUS_SPI, false).detected == SVAL_SENSOR_NO_RESPONSE);
+    CHECK(pmw.resets == 1 && contention == 0);
+    CHECK(sval_probe_bus(SVAL_BUS_SPI, false).detected == SVAL_SENSOR_PMW3389);
+    all_released();
+}
+
 static void classify(void) {
+    CHECK(sval_pmw33xx_classify(0x3E, 0xC1) == SVAL_SENSOR_PMW3610);
+    CHECK(sval_pmw33xx_classify(0x3E, 0x3E) == SVAL_SENSOR_NO_RESPONSE);
     CHECK(sval_pmw33xx_classify(0x42, 0xBD) == SVAL_SENSOR_PMW3360);
     CHECK(sval_pmw33xx_classify(0x47, 0xB8) == SVAL_SENSOR_PMW3389);
     CHECK(sval_pmw33xx_classify(0x00, 0x00) == SVAL_SENSOR_NO_RESPONSE);
@@ -620,6 +730,9 @@ int main(void) {
     bad_pair_sensor(0x22);
     bad_pair_sensor(0x5A);
     other_device_not_reset();
+    pmw3610_found();
+    pmw3610_stuck();
+    pmw33xx_no_contention();
     classify();
     one_bus_costs();
     one_bus_finds_its_module();

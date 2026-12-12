@@ -8,12 +8,22 @@
 #include <string.h>
 
 #define SVAL_SQUAL_FORMAT      1
+// The same layout from a PMW3610: SQUAL, the shutter and the motion count are its own;
+// it has no Raw_Data_Sum, raw max or min, or lift bit, so those read 0 and mean nothing.
+#define SVAL_SQUAL_FORMAT_PMW3610 2
 #define SVAL_SQUAL_REPLY_LEN   25 // bytes after [0xDF] [0x39]
 #define SVAL_SQUAL_RING        256
 #define SVAL_SQUAL_BIN_MS      50
 #define SVAL_SQUAL_SAMPLE_LEN  9
 #define SVAL_SQUAL_PER_REPLY   2
 #define SVAL_SQUAL_HEAD_LEN    7 // format, flags, first seq (2), count, next seq (2)
+
+// The sensor on a half (sval_squal_set_capable).
+enum sval_squal_sensor {
+    SVAL_SQUAL_SENSOR_PMW3360 = 0,
+    SVAL_SQUAL_SENSOR_PMW3389 = 1,
+    SVAL_SQUAL_SENSOR_PMW3610 = 2,
+};
 
 enum sval_squal_op {
     SVAL_SQUAL_OP_SAMPLES = 0, // up to two bins at or after a cursor
@@ -30,7 +40,7 @@ enum sval_squal_op {
 #define SVAL_SQUAL_F_LIFTED    0x80 // the newest bin saw the ball lifted
 
 // One burst read after the six motion bytes.
-typedef struct {
+typedef struct sval_squal_read {
     uint8_t  motion; // the Motion byte: bit 7 MOT, bit 3 Lift_stat
     uint8_t  squal;
     uint8_t  rawsum;

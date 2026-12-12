@@ -21,8 +21,8 @@
 #define SVAL_SQUAL_RPC_OP    0xB9
 #define SVAL_SQUAL_RPC_REPLY 32
 
-// The trackball driver started on this half.
-void sval_squal_set_capable(bool is_pmw3389);
+// The trackball driver started on this half (enum sval_squal_sensor).
+void sval_squal_set_capable(uint8_t sensor);
 // The trackball driver stopped (a failed start or health check): format 0 until it starts again.
 void sval_squal_set_down(void);
 // A host polled 0x39 within SVAL_HOST_ACTIVE_MS: the burst reads the extra bytes.

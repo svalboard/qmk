@@ -71,6 +71,7 @@ enum scanlab_op {
     SCANLAB_OP_STATUS    = 0x10, // get
     SCANLAB_OP_POWER     = 0x11, // get: pacing settings and measured frame/LED-on times
     SCANLAB_OP_IDLE      = 0x12, // get: idle power diagnostics (sensor mode, RGB level, quiet times)
+    SCANLAB_OP_POINTER_REGS = 0x13, // get: the pointing sensor's registers, live (PMW3610: docs/protocol.md)
     SCANLAB_OP_SWEEP_ROW = 0x20, // get | hand<<3 | row
     SCANLAB_OP_PROBE_ON  = 0x40, // get | hand<<3 | row
     SCANLAB_OP_PROBE_OFF = 0x60, // get | hand<<3 | row

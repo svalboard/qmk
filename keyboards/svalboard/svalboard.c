@@ -810,6 +810,7 @@ __attribute__((weak)) void sval_pointer_status(sval_idle_status_t *st) {
     st->sensor_present = 0;
 }
 __attribute__((weak)) void    sval_pointer_identity(sval_pointer_identity_t *id) {}
+__attribute__((weak)) void    sval_pointer_regs(uint8_t *out, uint8_t len) {}
 __attribute__((weak)) uint8_t sval_pointer_own_bus(void) {
     return 0;
 }
@@ -1145,6 +1146,7 @@ static uint8_t hand_dpi_module(uint8_t hand) {
     switch (id.detected) {
         case SVAL_SENSOR_PMW3360: return SVAL_DPI_MODULE_PMW3360;
         case SVAL_SENSOR_PMW3389: return SVAL_DPI_MODULE_PMW3389;
+        case SVAL_SENSOR_PMW3610: return SVAL_DPI_MODULE_PMW3610;
         case SVAL_SENSOR_AZOTEQ: return SVAL_DPI_MODULE_PAD;
         case SVAL_SENSOR_TRACKPOINT: return SVAL_DPI_MODULE_TRACKPOINT;
         default: return SVAL_DPI_MODULE_ANY;

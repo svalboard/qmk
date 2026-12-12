@@ -12,6 +12,7 @@ typedef struct {
     uint8_t sensor_present, sensor_mode, sensor_config2, rgb_val_now, rgb_val_awake, rgb_stage, rgb_enabled;
 } sval_idle_status_t;
 void     sval_idle_status(sval_idle_status_t *st);
+void     sval_pointer_regs(uint8_t *out, uint8_t len);
 uint8_t  sval_hw_rev(void);
 bool     sval_other_half_connected(void);
 void     sval_scan_timing(uint16_t *pre, uint16_t *post);

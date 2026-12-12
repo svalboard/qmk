@@ -15,6 +15,7 @@ enum sval_pointer_sensor {
     SVAL_SENSOR_UNKNOWN     = 4,
     SVAL_SENSOR_AZOTEQ      = 5,
     SVAL_SENSOR_TRACKPOINT  = 6,
+    SVAL_SENSOR_PMW3610     = 7,
 };
 
 void pin_release(pin_t pin);

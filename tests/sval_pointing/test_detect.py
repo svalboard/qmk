@@ -26,6 +26,25 @@ class PointingDetectTests(unittest.TestCase):
             self.assertIn('OK', result.stdout)
 
 
+class Pmw3610Tests(unittest.TestCase):
+    """pmw3610.c: three-wire framing and timing, the start sequence, CPI steps, burst parsing."""
+    def test_pmw3610_against_a_simulated_sensor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'pmw3610'
+            subprocess.run([
+                'gcc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-DSVAL_PMW3610_HOST_TEST', '-I',
+                str(HERE), '-I',
+                str(ROOT / 'keyboards/svalboard'),
+                str(ROOT / 'keyboards/svalboard/pmw3610.c'),
+                str(HERE / 'pmw3610_test.c'), '-o',
+                str(binary)
+            ],
+                           check=True)
+            result = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('pmw3610 OK', result.stdout)
+
+
 class PointerReprobeTests(unittest.TestCase):
     """pointer_reprobe.c: the runtime search's schedule, stopping after a find, never probing a working half."""
     def test_search_schedule_and_stopping(self):
