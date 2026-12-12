@@ -30,8 +30,10 @@ static inline serial_rx_wait_t serial_rx_wait_init(uint32_t now, uint32_t size, 
 // One look at the channel: busy, the bytes it still has to take, a framing or
 // break error since it was armed, and the time (wrapping microseconds).
 static inline serial_rx_wait_result_t serial_rx_wait_step(serial_rx_wait_t *w, bool busy, uint32_t left, bool error, uint32_t now) {
-    if (!busy) return left == 0U ? SERIAL_RX_WAIT_DONE : SERIAL_RX_FAILED;
+    // An error first: a lost byte lets the next byte complete the count, so a
+    // finished channel with an error holds bytes shifted by one.
     if (error) return SERIAL_RX_FAILED;
+    if (!busy) return left == 0U ? SERIAL_RX_WAIT_DONE : SERIAL_RX_FAILED;
     if (left != w->left) { // a byte came: the quiet time starts again
         w->left    = left;
         w->last_us = now;

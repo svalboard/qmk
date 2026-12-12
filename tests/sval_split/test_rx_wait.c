@@ -63,9 +63,14 @@ int main(void) {
     assert(serial_rx_wait_step(&w, false, 3, false, 50) == SERIAL_RX_FAILED);
     w = serial_rx_wait_init(0, 10, BYTE_US, QUIET_US);
     assert(serial_rx_wait_step(&w, true, 9, true, 20) == SERIAL_RX_FAILED);
-    // Done wins over an error seen at the same look (the last byte is in).
+    // An error fails a finished channel too: a lost byte let the next
+    // transaction's first byte complete the count, so the buffer is shifted.
     w = serial_rx_wait_init(0, 10, BYTE_US, QUIET_US);
-    assert(serial_rx_wait_step(&w, false, 0, true, 120) == SERIAL_RX_WAIT_DONE);
+    assert(serial_rx_wait_step(&w, false, 0, true, 120) == SERIAL_RX_FAILED);
+    w = serial_rx_wait_init(0, 4, BYTE_US, QUIET_US);
+    assert(serial_rx_wait_step(&w, false, 0, true, 50) == SERIAL_RX_FAILED);
+    w = serial_rx_wait_init(0, 4, BYTE_US, QUIET_US);
+    assert(serial_rx_wait_step(&w, false, 0, false, 50) == SERIAL_RX_WAIT_DONE);
     printf("test_rx_wait: ok\n");
     return 0;
 }

@@ -23,7 +23,7 @@ CORE = ROOT / 'modules/svalboard/core'
 
 def defaults():
     text = (CORE / 'post_config.h').read_text()
-    return ''.join(f'#define {name} {value}\n' for name, value in re.findall(r'#\s*define (SVAL_DEFAULT_LEADER_\w+) (\d+)', text))
+    return ''.join(f'#define {name} {value}\n' for name, value in re.findall(r'#\s*define (SVAL_(?:DEFAULT_)?LEADER_\w+) (\d+)', text))
 
 
 def settings_source():
@@ -350,6 +350,17 @@ int main(void) {
     assert(get16(28) == 1000 && sval_leader_timeout == 1000);
     set16(28, 750);
     assert(get16(28) == 750 && sval_leader_timeout == 750 && STORED.leader_timeout == 750);
+    /* A timeout past the max (an imported file) is held at it: timer_expired()
+       can't time 32768 ms or more, so every sequence ended at once. */
+    set16(28, 40000);
+    assert(get16(28) == SVAL_LEADER_TIMEOUT_MAX && sval_leader_timeout == 5000 && STORED.leader_timeout == 5000);
+    set16(28, 5000);
+    assert(get16(28) == 5000);
+    old = STORED;
+    old.leader_timeout = 65535;
+    boot_with(old);
+    assert(eeprom_writes == 1 && STORED.leader_timeout == 5000 && sval_leader_timeout == 5000);
+    set16(28, 750);
     set16(2, 0);
     assert(get16(2) == 50);
     set16(7, 0);

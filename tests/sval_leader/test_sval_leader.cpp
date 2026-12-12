@@ -40,6 +40,7 @@ extern "C" void housekeeping_task_user(void) {
     housekeeping_task_sval_leader();
 }
 
+extern "C" uint16_t   sval_leader_timeout;
 static const uint16_t EN = sval_leader_enabled;
 
 class SvalLeader : public TestFixture {
@@ -256,5 +257,94 @@ TEST_F(SvalLeader, ShiftedFallback) {
     EXPECT_EMPTY_REPORT(driver);
     shift.release();
     run_one_scan_loop();
+    VERIFY_AND_CLEAR(driver);
+}
+
+// An entry is empty only when all five sequence words are 0. A gap entry
+// ({0, B}, as a blank first key leaves it) is not the fallback.
+TEST_F(SvalLeader, GapEntryIsNotFallback) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       z    = KeymapKey(0, 3, 0, KC_Z);
+    set_keymap({lead, z});
+    set(0, {KC_A, KC_B}, KC_X);
+    set(1, {KC_NO, KC_B}, KC_Q);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_Z});
+    tap_key(z);
+    VERIFY_AND_CLEAR(driver);
+}
+
+// A sequence ends at its first 0 word: {A, 0, C} is the sequence A.
+TEST_F(SvalLeader, SequenceEndsAtFirstZero) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       a    = KeymapKey(0, 1, 0, KC_A);
+    set_keymap({lead, a});
+    set(0, {KC_A, KC_NO, KC_C}, KC_X);
+    set(1, {KC_B, KC_C}, KC_Y);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_X});
+    tap_key(a);
+    VERIFY_AND_CLEAR(driver);
+}
+
+// A timeout past the max is held at it: timer_expired() can't time 32768 ms
+// or more, so every sequence used to end at once.
+TEST_F(SvalLeader, TimeoutPastMaxIsHeld) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       a    = KeymapKey(0, 1, 0, KC_A);
+    auto       b    = KeymapKey(0, 2, 0, KC_B);
+    set_keymap({lead, a, b});
+    set(0, {KC_A, KC_B}, KC_X);
+    sval_leader_timeout = 40000;
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    tap_key(a);
+    idle_for(50);
+    VERIFY_AND_CLEAR(driver); // still waiting for B
+    expect_taps(driver, {KC_X});
+    tap_key(b);
+    VERIFY_AND_CLEAR(driver);
+    sval_leader_timeout = 1000;
+}
+
+// An enabled empty entry with no output is skipped: it does not cancel the
+// fallback.
+TEST_F(SvalLeader, EmptyEntryWithNoOutputIsSkipped) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       z    = KeymapKey(0, 3, 0, KC_Z);
+    set_keymap({lead, z});
+    set(0, {KC_A, KC_B}, KC_X);
+    fallback(KC_COMM, EN, 2);
+    set(5, {}, KC_NO);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_COMM, KC_Z});
+    tap_key(z);
+    VERIFY_AND_CLEAR(driver);
+}
+
+// With two fallbacks the first counts, as Keybard shows it.
+TEST_F(SvalLeader, TwoFallbacksFirstWins) {
+    TestDriver driver;
+    auto       lead = KeymapKey(0, 0, 0, QK_LEAD);
+    auto       z    = KeymapKey(0, 3, 0, KC_Z);
+    set_keymap({lead, z});
+    set(0, {KC_A, KC_B}, KC_X);
+    fallback(KC_COMM, EN, 2);
+    fallback(KC_DOT, EN, 5);
+    EXPECT_NO_REPORT(driver);
+    tap_key(lead);
+    VERIFY_AND_CLEAR(driver);
+    expect_taps(driver, {KC_COMM, KC_Z});
+    tap_key(z);
     VERIFY_AND_CLEAR(driver);
 }

@@ -62,6 +62,7 @@ MODULE_STUBS = r'''
 #define SVAL_QMK_SETTINGS_OFFSET 0
 #define SVAL_DEFAULT_LEADER_TIMEOUT 300
 #define SVAL_DEFAULT_LEADER_PER_KEY_TIMING 1
+#define SVAL_LEADER_TIMEOUT_MAX 5000
 struct {
  unsigned raw, swap_control_capslock, capslock_to_control, swap_lalt_lgui,
  swap_ralt_rgui, no_gui, swap_grave_esc, swap_backslash_backspace, nkro,
