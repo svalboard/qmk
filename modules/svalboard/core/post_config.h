@@ -90,6 +90,11 @@
 #ifndef SVAL_DEFAULT_LEADER_TIMEOUT
 #    define SVAL_DEFAULT_LEADER_TIMEOUT 1000
 #endif
+// The longest leader timeout, as in Keybard. timer_expired() can't time 32768
+// ms or more.
+#ifndef SVAL_LEADER_TIMEOUT_MAX
+#    define SVAL_LEADER_TIMEOUT_MAX 5000
+#endif
 #ifndef SVAL_DEFAULT_LEADER_PER_KEY_TIMING
 #    define SVAL_DEFAULT_LEADER_PER_KEY_TIMING 1
 #endif

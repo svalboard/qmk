@@ -42,7 +42,13 @@ void sval_reload_leader(void) {
 }
 
 static void sval_leader_reset_timer(void) {
-    leader.timer = timer_read() + sval_leader_timeout;
+    // timer_expired() compares a signed 16-bit difference, so a timeout of
+    // 32768 ms or more would expire at once. Settings hold it at the max too.
+    uint16_t timeout = sval_leader_timeout;
+    if (timeout > SVAL_LEADER_TIMEOUT_MAX) {
+        timeout = SVAL_LEADER_TIMEOUT_MAX;
+    }
+    leader.timer = timer_read() + timeout;
 }
 
 static void sval_leader_cancel(void) {
@@ -148,6 +154,25 @@ static bool append_to_buffer(uint16_t keycode, keyrecord_t *record) {
     return true;
 }
 
+// The number of sequence words before the first 0.
+static uint8_t entry_length(const sval_leader_entry_t *entry) {
+    uint8_t len = 0;
+    while (len < LEADER_MAX_LENGTH && entry->sequence[len] != 0) {
+        ++len;
+    }
+    return len;
+}
+
+// True when all five sequence words are 0.
+static bool entry_is_empty(const sval_leader_entry_t *entry) {
+    for (uint8_t i = 0; i < LEADER_MAX_LENGTH; ++i) {
+        if (entry->sequence[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Searches for a matching leader sequence. Returns whether default handling
 // should continue for this key event.
 static bool find_sequence(uint16_t keycode, keyrecord_t *record) {
@@ -156,6 +181,7 @@ static bool find_sequence(uint16_t keycode, keyrecord_t *record) {
         sval_leader_reset_timer();
     }
 
+    bool full_match = false;
     for (uint16_t i = 0; i < SVAL_LEADER_ENTRIES; ++i) {
         const sval_leader_entry_t *entry = &leader_entries[i];
 
@@ -164,12 +190,28 @@ static bool find_sequence(uint16_t keycode, keyrecord_t *record) {
             continue;
         }
 
-        if (!memcmp(leader.seq, entry->sequence, sizeof(uint16_t) * leader.num_seq)) {
-            if (leader.num_seq == LEADER_MAX_LENGTH || entry->sequence[leader.num_seq] == 0) { // Full match.
+        // An entry with no output does nothing (a half-made entry), so it
+        // never hides a later one or the fallback.
+        if (entry->output == KC_NO) {
+            continue;
+        }
+
+        // The sequence ends at its first 0 word. Only an entry with all five
+        // words 0 is the fallback: a gap entry ({0, B}) is skipped.
+        const uint8_t len = entry_length(entry);
+        if (len == 0 && !entry_is_empty(entry)) {
+            continue;
+        }
+        if (leader.num_seq > len || memcmp(leader.seq, entry->sequence, sizeof(uint16_t) * leader.num_seq)) {
+            continue;
+        }
+        if (leader.num_seq == len) { // Full match: the first one counts.
+            if (!full_match) {
                 sval_leader_set_match(entry->output);
-            } else { // Partial match.
-                partial_match = true;
+                full_match = true;
             }
+        } else { // Partial match.
+            partial_match = true;
         }
     }
 

@@ -468,11 +468,14 @@ enum { SIDE_OP_GET = 0, SIDE_OP_SET = 1, SIDE_OP_CLEAR = 2 };
 
 static uint8_t relay(uint8_t op, uint8_t s, uint8_t src, uint8_t flags) {
     if (!is_keyboard_master() || !sval_other_half_connected()) return SVAL_SIDE_NOT_CONNECTED;
-    if (flags & 1) sval_link_stopped(); // the other half restarts after the write: no link light for it
     uint8_t req[5] = {SVAL_SIDE_RPC_OP, op, s, src, flags};
     uint8_t rsp[2] = {0, 0};
-    if (!transaction_rpc_exec(KEYBOARD_SYNC_B, sizeof(req), req, sizeof(rsp), rsp) || rsp[0] != SVAL_SIDE_RPC_OP) return SVAL_SIDE_NO_ANSWER;
-    return rsp[1];
+    bool    answered = transaction_rpc_exec(KEYBOARD_SYNC_B, sizeof(req), req, sizeof(rsp), rsp) && rsp[0] == SVAL_SIDE_RPC_OP;
+    // The other half restarts 0.1 s after a write it took: no link light for
+    // it. A refused write restarts nothing, so the light stays armed. With no
+    // answer the write may have been taken, so the light is held off too.
+    if ((flags & 1) && (!answered || rsp[1] == SIDE_ACCEPTED)) sval_link_stopped();
+    return answered ? rsp[1] : SVAL_SIDE_NO_ANSWER;
 }
 
 bool sval_side_rpc(uint8_t in_len, const uint8_t *in, uint8_t out_len, uint8_t *out) {

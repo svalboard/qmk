@@ -265,6 +265,7 @@ static bool sval_qmk_settings_repair(void) {
         settings.leader_options = (settings.leader_options & ~(1 << LEADER_PER_KEY_TIMING_BIT)) | default_leader_options();
         changed                 = true;
     }
+    HOLD_AT_MOST(settings.leader_timeout, SVAL_LEADER_TIMEOUT_MAX);
     HOLD_AT_MOST(settings.mousekey_delay, SVAL_MK_DELAY_MAX_MS);
     HOLD_AT_MOST(settings.mousekey_interval, SVAL_MK_8BIT_MAX);
     HOLD_AT_MOST(settings.mousekey_max_speed, SVAL_MK_8BIT_MAX);
