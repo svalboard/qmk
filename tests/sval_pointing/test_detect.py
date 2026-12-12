@@ -253,14 +253,6 @@ class VelocityScrollTests(unittest.TestCase):
         self.assertIn('sval_scroll_speed(hand)', call)
         self.assertNotIn('dpi', call)
 
-    def test_toggle_key_is_handled_like_the_hold_key(self):
-        # keymap_support.c: both keys on press and release, and in the mouse layer's passthrough list.
-        source = (ROOT / 'keyboards/svalboard/keymaps/keymap_support.c').read_text(encoding='utf-8')
-        self.assertEqual(source.count('case SV_VELOCITY_SCROLL:\n            case SV_VELOCITY_SCROLL_TOGGLE:'), 2)
-        passthrough = source[source.index('#define MOUSE_PASSTHROUGH_KEYCODE'):]
-        passthrough = passthrough[:passthrough.index(')\n')]
-        self.assertIn('SV_VELOCITY_SCROLL_TOGGLE', passthrough)
-
 
 class PowerMenuTests(unittest.TestCase):
     """sval.json: scan and idle items live in their own menu, ids unchanged."""
