@@ -109,8 +109,8 @@ def test_pair(out, tmp, release_img):
     img = image(0x1A00)  # not a whole sector: the image area is padded
     src = tmp / "either.uf2"
     src.write_bytes(uf2(img))
-    pair_path, svup_path = out / "pair_either.uf2", tmp / "pair_either.svup"
-    rc, text = run("pair", src, "-o", pair_path, "--svup", svup_path, *either)
+    pair_path = out / "pair_either.uf2"
+    rc, text = run("pair", src, "-o", pair_path, *either)
     check(rc == 0, f"pair: built ({text.strip()})")
     if rc != 0:
         return
@@ -118,7 +118,6 @@ def test_pair(out, tmp, release_img):
     manifest, body = mu.parse_pair_uf2(data)
     m = mu.parse_manifest(manifest)
     check(body == img and m["hand"] == 2 and m["fw_version"] == 3001, f"pair: round trip, hand {m['hand']}")
-    check(svup_path.read_bytes() == manifest + img, "pair --svup: the same manifest and image as a .svup")
     count = len(data) // 512
     check(count == 16 * 2 + 16, f"pair: 2 image sectors and the record sector, {count} blocks")
     # Every group of 16 block numbers is one sector (the boot ROM's erase rule).

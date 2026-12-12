@@ -1094,8 +1094,8 @@ pointing device and keymap, and accepted by `make_update.py verify-pair
 ## Tools and tests
 
 - `kb/tools/make_update.py`: UF2 → `.svup` (manifest, then the raw image), and
-  `verify`; `pair` (UF2 → pair UF2) and `verify-pair` (`--svup` extracts what
-  a host sends), [pair-uf2.md](pair-uf2.md). It refuses malformed UF2s and
+  `verify`; `pair` (UF2 → pair UF2) and `verify-pair`,
+  [pair-uf2.md](pair-uf2.md). It refuses malformed UF2s and
   images the device would refuse.
 - `kb/tools/sval_update.py`: the host tool (`list`, `info [--other]`, `status`,
   `relay`, `diag`, `abort`, `update`, `pair`, `reset-settings`, `storage`,

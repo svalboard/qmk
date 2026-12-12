@@ -20,12 +20,12 @@ version and keymap as the manifest:
 
     make_update.py verify FILE.svup [--build release|plain]
 
-    make_update.py pair IN.uf2 -o PAIR.uf2 --kb svalboard/either [make's options] [--svup OUT.svup]
-    make_update.py verify-pair PAIR.uf2 [--build release|plain] [--svup OUT.svup]
+    make_update.py pair IN.uf2 -o PAIR.uf2 --kb svalboard/either [make's options]
+    make_update.py verify-pair PAIR.uf2 [--build release|plain]
 
 pair builds the one .uf2 that installs both halves (docs/pair-uf2.md): the
 image, then the pair record that sends it to the other half at the next boot.
-verify-pair checks one, and --svup extracts what Keybard sends.
+verify-pair checks one.
 
 checks a .svup offline the way a build of that kind would before erasing
 anything: the manifest rules, the hash and the image structure.
@@ -645,8 +645,6 @@ def make_pair(args):
         raise Refused("; ".join(problems))
     out = Path(args.output)
     out.write_bytes(data)
-    if args.svup:
-        Path(args.svup).write_bytes(manifest + image)
     print(describe(out, manifest, image) + f", {len(data) // 512} UF2 blocks, pair record at {XIP_BASE + PAIR_RECORD_OFFSET:#010x}")
 
 
@@ -667,8 +665,6 @@ def verify_pair(args):
         _verify_parts(manifest, image, tmp)
     except Refused as e:
         problems.append(str(e))
-    if args.svup:
-        Path(args.svup).write_bytes(manifest + image)
     if problems:
         raise Refused(f"{args.uf2}: " + "; ".join(problems))
     print(f"{args.uf2}: a pair UF2 a {args.build} build accepts ({len(image)} B image, version {manifest_version(m)!r} "
@@ -691,7 +687,6 @@ def main(argv=None):
             ap = argparse.ArgumentParser(prog="make_update.py verify-pair", description=verify_pair.__doc__, allow_abbrev=False)
             ap.add_argument("uf2")
             ap.add_argument("--build", choices=("release", "plain"), default="release")
-            ap.add_argument("--svup", help="also write the manifest and image as a .svup (what Keybard sends)")
             verify_pair(ap.parse_args(argv[1:]))
             return 0
         pair = bool(argv) and argv[0] == "pair"
@@ -700,8 +695,6 @@ def main(argv=None):
         ap = argparse.ArgumentParser(prog="make_update.py pair" if pair else None, description=__doc__.split("\n\n")[0], allow_abbrev=False)
         ap.add_argument("input", help="QMK .uf2 (or raw .bin with --raw)")
         ap.add_argument("-o", "--output", required=True, help="output .svup (pair: the pair .uf2)")
-        if pair:
-            ap.add_argument("--svup", help="also write the .svup of the same manifest and image")
         ap.add_argument("--raw", action="store_true", help="input is a raw image starting at 0x10000000")
         ap.add_argument("--kb", help="keyboard path, e.g. svalboard/trackball/pmw3389/right (sets hand and pointing)")
         ap.add_argument("--hand", choices=sorted(HAND))
