@@ -69,6 +69,13 @@ uint32_t last_pointing_device_activity_elapsed(void) {
 void sval_idle_status(sval_idle_status_t *st) {
     memset(st, 0, sizeof(*st));
 }
+static bool has_regs; // a pointing driver that fills op 0x13
+void        sval_pointer_regs(uint8_t *out, uint8_t len) {
+    if (!has_regs) return;
+    out[0]       = 7;
+    out[3]       = 0x3E;
+    out[len - 1] = 0xA5;
+}
 uint8_t sval_hw_rev(void) {
     return 0;
 }
@@ -229,7 +236,25 @@ static void test_relayed_probe_gives_up(void) {
     CHECK(via[3] == 0);
 }
 
+// Op 0x13: the driver's register snapshot, or all zero without one.
+static void test_pointer_regs(void) {
+    reset();
+    uint8_t req[SCANLAB_REQ_LEN] = {SCANLAB_OP_POINTER_REGS}, rsp[SCANLAB_RSP_LEN];
+    memset(rsp, 0xEE, sizeof(rsp));
+    has_regs = false;
+    scanlab_handle(req, rsp);
+    bool zero = true;
+    for (unsigned i = 0; i < sizeof(rsp); i++)
+        zero &= rsp[i] == 0;
+    CHECK(zero);
+    has_regs = true;
+    scanlab_handle(req, rsp);
+    CHECK(rsp[0] == 7 && rsp[3] == 0x3E && rsp[SCANLAB_RSP_LEN - 1] == 0xA5);
+    has_regs = false;
+}
+
 int main(void) {
+    test_pointer_regs();
     test_split_request_waits_for_housekeeping();
     test_local_probe_runs_at_once();
     test_relayed_probe_is_ready_for_the_next_read();

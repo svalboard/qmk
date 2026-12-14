@@ -129,9 +129,9 @@ bool pointing_device_driver_init(void) {
     if (!ok) sval_squal_set_down();
     if (ok) {
 #if defined(POINTING_DEVICE_IS_PMW3389)
-        sval_squal_set_capable(true);
+        sval_squal_set_capable(SVAL_SQUAL_SENSOR_PMW3389);
 #else
-        sval_squal_set_capable(false);
+        sval_squal_set_capable(SVAL_SQUAL_SENSOR_PMW3360);
 #endif
         sval_pointer_rest_apply();
         // The start puts the sensor at its default CPI; the one asked for before stays.

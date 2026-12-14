@@ -14,6 +14,7 @@
 // The DPI each module's list ends at.
 #define SVAL_DPI_MAX_PMW3360 12000
 #define SVAL_DPI_MAX_PMW3389 16000
+#define SVAL_DPI_MAX_PMW3610 3200 // the sensor's top step (pmw3610.h)
 #define SVAL_DPI_MAX_TRACKPOINT 3200 // 4x its own motion; past that its counts only skip
 #define SVAL_TRACKPOINT_BASE_DPI 800 // 1:1
 
@@ -23,6 +24,7 @@ enum sval_dpi_module {
     SVAL_DPI_MODULE_PMW3389,
     SVAL_DPI_MODULE_PAD,
     SVAL_DPI_MODULE_TRACKPOINT,
+    SVAL_DPI_MODULE_PMW3610,
 };
 
 // The biggest DPI a module's list reaches (0xFFFF for any).

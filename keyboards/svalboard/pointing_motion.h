@@ -103,6 +103,11 @@ static inline uint8_t sval_pointing_fragment_for_detected(uint8_t detected) {
         case 4: return SVAL_FRAGMENT_ID_POINTING_UNKNOWN;           // SVAL_SENSOR_UNKNOWN
         case 5: return SVAL_FRAGMENT_ID_POINTING_TOUCHPAD_AZOTEQ;   // SVAL_SENSOR_AZOTEQ
         case 6: return SVAL_FRAGMENT_ID_POINTING_TRACKPOINT;        // SVAL_SENSOR_TRACKPOINT
+#    ifdef SVAL_FRAGMENT_ID_POINTING_TRACKBALL_PMW3610
+        case 7: return SVAL_FRAGMENT_ID_POINTING_TRACKBALL_PMW3610; // SVAL_SENSOR_PMW3610
+#    else
+        case 7: return SVAL_FRAGMENT_ID_POINTING_UNKNOWN; // a keyboard definition without it
+#    endif
         default: return 0xFF;                                       // 0: not checked yet
     }
 }

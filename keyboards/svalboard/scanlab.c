@@ -343,6 +343,13 @@ void scanlab_handle(const uint8_t *req, uint8_t *rsp) {
             rsp[23] = SCANLAB_CAP_DEBOUNCE_SWITCH | (sval_optical_debounce_on() ? SCANLAB_CAP_OPTICAL_DEBOUNCE_ON : 0);
             return;
         }
+        case SCANLAB_OP_POINTER_REGS: {
+            // A live register snapshot from this half's pointing driver (all zero when it
+            // has none): byte 0 the sensor (enum sval_pointer_sensor), the rest its own.
+            memset(rsp, 0, SCANLAB_RSP_LEN);
+            sval_pointer_regs(rsp, SCANLAB_RSP_LEN);
+            return;
+        }
         case SCANLAB_OP_IDLE: {
             sval_idle_status_t st;
             sval_idle_status(&st);

@@ -16,9 +16,11 @@ typedef struct {
     void (*rest_apply)(void);                // optional
     void (*status)(sval_idle_status_t *st);  // optional
     void (*recalibrate)(void);               // optional
+    void (*regs)(uint8_t *out, uint8_t len); // optional: Scan Lab op 0x13
 } sval_pointer_driver_t;
 
 extern const sval_pointer_driver_t sval_driver_pmw3360;
 extern const sval_pointer_driver_t sval_driver_pmw3389;
+extern const sval_pointer_driver_t sval_driver_pmw3610;
 extern const sval_pointer_driver_t sval_driver_azoteq;
 extern const sval_pointer_driver_t sval_driver_trackpoint;

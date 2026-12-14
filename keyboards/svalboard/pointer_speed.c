@@ -6,6 +6,7 @@ uint16_t sval_dpi_module_max(uint8_t module) {
     switch (module) {
         case SVAL_DPI_MODULE_PMW3360: return SVAL_DPI_MAX_PMW3360;
         case SVAL_DPI_MODULE_PMW3389: return SVAL_DPI_MAX_PMW3389;
+        case SVAL_DPI_MODULE_PMW3610: return SVAL_DPI_MAX_PMW3610;
         case SVAL_DPI_MODULE_PAD: return SVAL_PAD_CAP_DPI_X;
         case SVAL_DPI_MODULE_TRACKPOINT: return SVAL_DPI_MAX_TRACKPOINT;
         default: return 0xFFFF;

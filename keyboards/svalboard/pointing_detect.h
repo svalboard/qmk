@@ -1,7 +1,8 @@
 // Find which pointing module is attached, whatever the firmware was built for.
 //
 // The Svalboard's pointing modules share one connector but each uses its own pins and
-// protocol: trackball (PMW3360/PMW3389, SPI on GP24-27), Azoteq trackpad (IQS5xx, I2C on
+// protocol: trackball (PMW3360/PMW3389, SPI on GP24-27; PMW3610, three-wire SPI on
+// GP25-27), Azoteq trackpad (IQS5xx, I2C on
 // GP16/17) and TrackPoint (PS/2 on GP23/24). When a build's own module doesn't answer,
 // these probes check the others, so a host can name the right .uf2 (Sval 0x2C).
 // A TrackPoint build doesn't look for a trackball (sval_probe_skip_buses).

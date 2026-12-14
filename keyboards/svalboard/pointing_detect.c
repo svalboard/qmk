@@ -41,6 +41,7 @@ uint8_t sval_pmw33xx_classify(uint8_t product_id, uint8_t inverse_product_id) {
     // Datasheet signatures, as in drivers/sensors/pmw3360.c and pmw3389.c.
     if (product_id == 0x42 && inverse_product_id == 0xBD) return SVAL_SENSOR_PMW3360;
     if (product_id == 0x47 && inverse_product_id == 0xB8) return SVAL_SENSOR_PMW3389;
+    if (product_id == 0x3E && inverse_product_id == 0xC1) return SVAL_SENSOR_PMW3610; // pmw3610.h
     // Another device's answer is a pair too: Inverse_Product_ID is Product_ID inverted. Anything
     // else is no answer: a silent bus (0x00 or 0xFF) or a sensor left in a bad state, as one
     // that answered 0x22 0x22 until it was powered off. The search resets it and looks again.
@@ -213,9 +214,14 @@ static bool probe_i2c(sval_probe_result_t *found) {
     return false;
 }
 
-/* ---- SPI mode 3 (PMW3360/PMW3389) ---- */
+/* ---- SPI mode 3 (PMW3360/PMW3389 four-wire, PMW3610 three-wire) ---- */
 
-static uint8_t spi_read_register(uint8_t reg) {
+// A read: the address on MOSI, then MOSI released before the data byte is clocked in from
+// `data_pin`: MISO for a PMW33xx, MOSI itself for a PMW3610, whose one data line (SDIO) is
+// on MOSI's pin and which drives it for the data byte. Releasing MOSI in both reads means
+// the line never has two drivers, whichever sensor is attached: a PMW33xx doesn't listen
+// to MOSI during the data byte, and a PMW3610 never sees MOSI driven while it answers.
+static uint8_t spi_read_register_from(uint8_t reg, pin_t data_pin, uint32_t srad_us) {
     uint8_t value = 0;
     pin_drive(SVAL_DETECT_SPI_CS, false);
     det_wait_us(1);
@@ -226,18 +232,31 @@ static uint8_t spi_read_register(uint8_t reg) {
         pin_drive(SVAL_DETECT_SPI_SCK, true);
         det_wait_us(1);
     }
-    det_wait_us(160); // tSRAD
+    pin_release(SVAL_DETECT_SPI_MOSI);
+    det_wait_us(srad_us); // tSRAD
     for (uint8_t i = 0; i < 8; i++) {
         pin_drive(SVAL_DETECT_SPI_SCK, false);
         det_wait_us(1);
         pin_drive(SVAL_DETECT_SPI_SCK, true);
-        value = (value << 1) | pin_read(SVAL_DETECT_SPI_MISO);
+        value = (value << 1) | pin_read(data_pin);
         det_wait_us(1);
     }
     det_wait_us(1);
     pin_drive(SVAL_DETECT_SPI_CS, true);
     det_wait_us(20); // tSRR
     return value;
+}
+
+// PMW33xx: tSRAD 160 us.
+static uint8_t spi_read_register(uint8_t reg) {
+    return spi_read_register_from(reg, SVAL_DETECT_SPI_MISO, 160);
+}
+
+// PMW3610 (pmw3610.h): the same read with the data byte taken from SDIO (MOSI's pin), and
+// its tSRAD (4 us). It runs only after the four-wire reads got no answer, so a PMW33xx that
+// sees it is one about to get the power-up reset; its answer goes to MISO, unread.
+static uint8_t spi3_read_register(uint8_t reg) {
+    return spi_read_register_from(reg, SVAL_DETECT_SPI_MOSI, 10);
 }
 
 // A write: bit 7 of the address set, then the value.
@@ -268,6 +287,18 @@ static bool probe_spi(sval_probe_result_t *found) {
     det_wait_us(10);
     uint8_t product = spi_read_register(0x00), inverse = spi_read_register(0x3F);
     uint8_t sensor = sval_pmw33xx_classify(product, inverse);
+    if (sensor == SVAL_SENSOR_NO_RESPONSE) {
+        // No four-wire answer: the same two registers three-wire, for a PMW3610 (Product_ID
+        // 0x3E at 0x00, Inverse_Product_ID 0xC1 at 0x3F). A PMW33xx sees an ordinary read and
+        // answers on MISO, which nothing reads; MOSI floats up, and its pair reads 0xFF 0xFF.
+        uint8_t product3 = spi3_read_register(0x00), inverse3 = spi3_read_register(0x3F);
+        uint8_t sensor3  = sval_pmw33xx_classify(product3, inverse3);
+        if (sensor3 != SVAL_SENSOR_NO_RESPONSE) {
+            product = product3;
+            inverse = inverse3;
+            sensor  = sensor3;
+        }
+    }
     if (sensor == SVAL_SENSOR_NO_RESPONSE) {
         // A sensor that stays powered through an MCU restart or a power dip can be stuck,
         // answering 0x00, 0xFF or IDs that aren't a pair until it is reset (the CS pulse only

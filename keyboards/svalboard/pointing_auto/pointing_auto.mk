@@ -3,6 +3,7 @@
 OPT_DEFS += -DSVAL_POINTING_AUTO
 SRC += pointing_auto/pointing_auto.c \
        pointing_auto/trackball_pmw3360.c pointing_auto/trackball_pmw3389.c \
+       pointing_auto/trackball_pmw3610.c pmw3610.c \
        pointing_auto/azoteq.c drivers/sensors/azoteq_iqs5xx.c \
        pointing_auto/trackpoint.c pointing_auto/ps2_module.c
 QUANTUM_LIB_SRC += spi_master.c i2c_master.c
