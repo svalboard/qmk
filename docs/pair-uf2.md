@@ -185,9 +185,8 @@ sets its side. No host software is needed.
    ARM mode 1, then the other half, then this half
    ([updater-protocol4.md](updater-protocol4.md)). The chord is made once.
 
-`make_update.py verify-pair FILE.uf2 --svup OUT.svup` does steps 1-4 and
-writes the `.svup` a host sends (`sval_update.py pair OUT.svup` installs it on
-both halves).
+`make_update.py verify-pair FILE.uf2` does steps 1-4
+(`sval_update.py pair FILE.uf2` installs it on both halves).
 
 ## The boot relay
 
